@@ -472,6 +472,103 @@ describe('chronicle CLI', () => {
     }
   });
 
+  it('search finds a synthetic Cursor transcript in an isolated data-dir', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cli-search-cursor-'));
+    const sessionId = 'sess-cli-cursor';
+    const source = join(dataDir, 'src', 'agent-transcripts', sessionId);
+    mkdirSync(source, { recursive: true });
+    writeFileSync(
+      join(source, `${sessionId}.jsonl`),
+      `${JSON.stringify({
+        role: 'user',
+        message: {
+          content: [
+            {
+              type: 'text',
+              text: '<user_query>CLI_CURSOR_TOKEN</user_query>',
+            },
+          ],
+        },
+      })}\n`,
+    );
+    try {
+      expect(
+        spawnSync(
+          process.execPath,
+          [
+            CLI,
+            'observe-init',
+            '--data-dir',
+            dataDir,
+            '--scope',
+            'cursor-cli',
+            '--path',
+            join(dataDir, 'src'),
+          ],
+          { encoding: 'utf-8' },
+        ).status,
+      ).toBe(0);
+      expect(
+        spawnSync(
+          process.execPath,
+          [CLI, 'observe', '--data-dir', dataDir, '--scope', 'cursor-cli'],
+          { encoding: 'utf-8' },
+        ).status,
+      ).toBe(0);
+      const found = spawnSync(
+        process.execPath,
+        [
+          CLI,
+          'search',
+          'CLI_CURSOR_TOKEN',
+          '--data-dir',
+          dataDir,
+          '--scope',
+          'cursor-cli',
+        ],
+        { encoding: 'utf-8' },
+      );
+      expect(found.status).toBe(0);
+      const body = JSON.parse(found.stdout) as {
+        hitCount: number;
+        branchPolicy: string;
+        scanComplete: boolean;
+        hits: { conversationId: string; nodeId: string; line?: number }[];
+      };
+      expect(body.hitCount).toBe(1);
+      expect(body.branchPolicy).toBe('cursor-jsonl-lines');
+      expect(body.scanComplete).toBe(true);
+      expect(body.hits[0]?.conversationId).toBe(sessionId);
+      expect(body.hits[0]?.nodeId).toBe('L1:B0');
+      expect(body.hits[0]?.line).toBe(1);
+      const req = join(dataDir, 'request.json');
+      writeFileSync(
+        req,
+        JSON.stringify({
+          dataDir,
+          scopes: ['cursor-cli'],
+          selectors: ['CLI_CURSOR_TOKEN'],
+        }),
+      );
+      const packet = spawnSync(
+        process.execPath,
+        [CLI, 'context-packet', '--request', req],
+        { encoding: 'utf-8' },
+      );
+      expect(packet.status).toBe(0);
+      const packetBody = JSON.parse(packet.stdout) as {
+        status: string;
+        sourceTimeSemantics: string;
+        evidence: { ref: { nodeId: string } }[];
+      };
+      expect(packetBody.status).toBe('ok');
+      expect(packetBody.sourceTimeSemantics).toBe('absent');
+      expect(packetBody.evidence[0]?.ref.nodeId).toBe('L1:B0');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('search exits 1 without a query', () => {
     const result = spawnSync(process.execPath, [CLI, 'search'], {
       encoding: 'utf-8',

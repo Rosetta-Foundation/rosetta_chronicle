@@ -13,19 +13,31 @@ import type { IObservationReceiptRepository } from '../repositories/observation-
 import type { ISourceVaultRepository } from '../repositories/source-vault.repository';
 import {
   boundSnippet,
+  isConversationShardPath,
   lexicalIndexOf,
   normalizeLexicalText,
-  uniqueShardReceipts,
+  uniqueSearchableReceipts,
   walkShardNodes,
+  type ShardNode,
 } from '../utils/lexical-search.utils';
+import {
+  cursorNodeId,
+  inspectCursorJsonl,
+  isCursorPrimaryTranscriptPath,
+  sessionIdFromCursorTranscriptPath,
+} from '../utils/cursor-jsonl-search.utils';
 
 /**
- * Read-only lexical scan of vaulted ChatGPT conversation shards.
+ * Read-only lexical scan of vaulted ChatGPT conversation shards and
+ * primary Cursor session transcripts.
  *
  * No standing index. Forgotten scopes are not searchable. Stopped
  * scopes remain searchable — STOP withholds new observe, not evidence.
  * `--match normalized` rewrites query and haystack visibly; it does
- * not replace `raw`.
+ * not replace `raw`. Cursor hits use extracted conversational text
+ * and line/block coordinates; they do not invent timestamps.
+ * Malformed or partial Cursor JSONL is reported on the result
+ * coverage fields; later valid lines are still searched.
  */
 export interface ISearchService {
   search(input: LexicalSearchInput): Promise<LexicalSearchResult>;
@@ -58,6 +70,9 @@ const emptyResult = (
   nodesScanned: 0,
   scopesSkippedForgotten: 0,
   elapsedMs,
+  malformedLineCount: 0,
+  partialFinalLine: false,
+  scanComplete: true,
   ...(extras?.error ? { error: extras.error } : {}),
 });
 
@@ -132,13 +147,17 @@ export class SearchService implements ISearchService {
       }
     }
 
-    const receipts = uniqueShardReceipts(
+    const receipts = uniqueSearchableReceipts(
       await this._receipts.list(input.dataDir),
       allowed,
     );
     const hits: LexicalSearchHit[] = [];
     let nodesScanned = 0;
     let shardsScanned = 0;
+    let scannedChatgpt = false;
+    let scannedCursor = false;
+    let malformedLineCount = 0;
+    let partialFinalLine = false;
     const limit = Math.max(0, input.limit);
     const snippetChars = Math.max(0, input.snippetChars);
 
@@ -150,7 +169,30 @@ export class SearchService implements ISearchService {
       );
       shardsScanned += 1;
       if (!bytes) continue;
-      const nodes = walkShardNodes(bytes);
+      const cursorPath = isCursorPrimaryTranscriptPath(receipt.sourcePath);
+      const sessionId = cursorPath
+        ? sessionIdFromCursorTranscriptPath(receipt.sourcePath)
+        : undefined;
+      if (cursorPath) scannedCursor = true;
+      else if (isConversationShardPath(receipt.sourcePath)) {
+        scannedChatgpt = true;
+      }
+      let nodes: ShardNode[];
+      if (cursorPath && sessionId !== undefined) {
+        const inspected = inspectCursorJsonl(bytes, sessionId);
+        malformedLineCount += inspected.malformedLineCount;
+        if (inspected.partialFinalLine) partialFinalLine = true;
+        nodes = inspected.turns.map((turn) => ({
+          conversationId: turn.sessionId,
+          nodeId: cursorNodeId(turn.line, turn.block),
+          role: turn.role,
+          text: turn.text,
+          line: turn.line,
+          block: turn.block,
+        }));
+      } else {
+        nodes = walkShardNodes(bytes);
+      }
       for (const node of nodes) {
         nodesScanned += 1;
         if (hits.length >= limit) break;
@@ -169,22 +211,34 @@ export class SearchService implements ISearchService {
           ...(node.eventTime ? { eventTime: node.eventTime } : {}),
           contentHash: receipt.contentHash,
           snippet: boundSnippet(haystack, needle, snippetChars),
+          ...(node.line !== undefined ? { line: node.line } : {}),
+          ...(node.block !== undefined ? { block: node.block } : {}),
         });
       }
     }
+
+    const branchPolicy =
+      scannedChatgpt && scannedCursor
+        ? 'mixed-sources'
+        : scannedCursor
+          ? 'cursor-jsonl-lines'
+          : 'all-mapping-nodes';
 
     return {
       status: 'ok',
       query,
       matchMode,
       ...(normalizedQuery !== undefined ? { normalizedQuery } : {}),
-      branchPolicy: 'all-mapping-nodes',
+      branchPolicy,
       hitCount: hits.length,
       hits,
       shardsScanned,
       nodesScanned,
       scopesSkippedForgotten: skippedForgotten,
       elapsedMs: Date.now() - started,
+      malformedLineCount,
+      partialFinalLine,
+      scanComplete: malformedLineCount === 0 && !partialFinalLine,
     };
   }
 }

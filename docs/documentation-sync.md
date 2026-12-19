@@ -154,6 +154,11 @@ Implemented:
 - bounded source-only context packet (`chronicle context-packet`;
   lexical evidence handoff; no identity resolution; no live default
   data-dir; `docs/design/context-packet.md`)
+- lexical search and context packets over already-vaulted primary
+  Cursor session transcripts (`chronicle search` /
+  `chronicle context-packet`; native JSONL; session-path attribution;
+  malformed-line coverage; no Cursor graph; no SQLite;
+  `docs/design/lexical-search.md`)
 
 Not implemented:
 
@@ -170,6 +175,8 @@ Not implemented:
   context packets (source-only slice; graph-to-vault membership
   unresolved)
 - bulk conversation scan
+- Cursor source graph, subagent-log search, or a standing Cursor
+  index
 - biography, profile, or materialized current-understanding artifact
 - a new E7 schema or handler (E7 was a private experiment on
   existing E5/E6 machinery;

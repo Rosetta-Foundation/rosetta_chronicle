@@ -3,6 +3,8 @@ import {
   isConversationShardPath,
   lexicalIndexOf,
   normalizeLexicalText,
+  isSearchableVaultPath,
+  uniqueSearchableReceipts,
   uniqueShardReceipts,
   walkShardNodes,
 } from '../utils/lexical-search.utils';
@@ -32,6 +34,16 @@ describe('isConversationShardPath', () => {
   });
 });
 
+describe('isSearchableVaultPath', () => {
+  it('includes ChatGPT shards and primary Cursor transcripts', () => {
+    expect(isSearchableVaultPath('/x/conversations-000.json')).toBe(true);
+    expect(isSearchableVaultPath('/x/agent-transcripts/s1/s1.jsonl')).toBe(
+      true,
+    );
+    expect(isSearchableVaultPath('/x/transcript.jsonl')).toBe(false);
+  });
+});
+
 describe('uniqueShardReceipts', () => {
   it('keeps one receipt per hash in allowed scopes', () => {
     const receipts = [
@@ -56,6 +68,50 @@ describe('uniqueShardReceipts', () => {
     const unique = uniqueShardReceipts(receipts, new Set(['keep']));
     expect(unique).toHaveLength(1);
     expect(unique[0]?.observationId).toBe('obs-2');
+  });
+});
+
+describe('uniqueSearchableReceipts', () => {
+  it('keeps Cursor primary transcripts and still drops other JSONL', () => {
+    const receipts = [
+      receipt({
+        contentHash: 'dd',
+        sourcePath: '/x/agent-transcripts/s1/s1.jsonl',
+      }),
+      receipt({
+        contentHash: 'ee',
+        sourcePath: '/x/notes.jsonl',
+        observationId: 'obs-3',
+      }),
+    ];
+    const unique = uniqueSearchableReceipts(receipts, new Set(['keep']));
+    expect(unique).toHaveLength(1);
+    expect(unique[0]?.contentHash).toBe('dd');
+  });
+
+  it('keeps identical Cursor bytes under distinct session paths', () => {
+    const receipts = [
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-one/sess-one.jsonl',
+        observationId: 'obs-one',
+      }),
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-two/sess-two.jsonl',
+        observationId: 'obs-two',
+        capturedAt: '2026-09-02T00:00:00.000Z',
+      }),
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-one/sess-one.jsonl',
+        observationId: 'obs-one-later',
+        capturedAt: '2026-09-03T00:00:00.000Z',
+      }),
+    ];
+    const unique = uniqueSearchableReceipts(receipts, new Set(['keep']));
+    const ids = unique.map((item) => item.observationId).sort();
+    expect(ids).toEqual(['obs-one-later', 'obs-two']);
   });
 });
 

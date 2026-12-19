@@ -79,8 +79,9 @@ and should eventually support multiple downstream consumers:
 
 V1 access over already-authorized vault evidence includes
 `chronicle search` (hit list) and `chronicle context-packet` (bounded
-packet with explicit limitations). Neither resolves identity or
-extends frozen `Activity`.
+packet with explicit limitations). Both can read ChatGPT conversation
+shards and primary Cursor session transcripts already in the vault.
+Neither resolves identity or extends frozen `Activity`.
 
 ## Future repositories
 
