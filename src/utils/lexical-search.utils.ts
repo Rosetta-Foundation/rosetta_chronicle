@@ -6,7 +6,10 @@ import {
   mappingOf,
 } from './source-content.utils';
 import { isRecord } from './chatgpt-export.utils';
-import { isCursorPrimaryTranscriptPath } from './cursor-jsonl-search.utils';
+import {
+  isCursorPrimaryTranscriptPath,
+  sessionIdFromCursorTranscriptPath,
+} from './cursor-jsonl-search.utils';
 
 export const CONVERSATION_SHARD_NAME = /^conversations-\d{3}\.json$/;
 
@@ -56,15 +59,33 @@ export const uniqueShardReceipts = (
   uniqueReceiptsMatching(receipts, allowedScopeIds, isConversationShardPath);
 
 /**
- * One searchable vault object per content hash, including primary
- * Cursor transcripts. Later receipts for the same bytes do not
- * change identity.
+ * ChatGPT receipts stay unique by content hash. Cursor receipts stay
+ * unique by scope and session path so identical bytes in two sessions
+ * keep distinct attribution. Later receipts for the same key win.
  */
 export const uniqueSearchableReceipts = (
   receipts: ObservationReceipt[],
   allowedScopeIds: Set<string>,
-): ObservationReceipt[] =>
-  uniqueReceiptsMatching(receipts, allowedScopeIds, isSearchableVaultPath);
+): ObservationReceipt[] => {
+  const chatgpt = uniqueReceiptsMatching(
+    receipts,
+    allowedScopeIds,
+    isConversationShardPath,
+  );
+  const cursorBySession = new Map<string, ObservationReceipt>();
+  for (const receipt of receipts) {
+    if (!allowedScopeIds.has(receipt.scopeId)) continue;
+    if (!isCursorPrimaryTranscriptPath(receipt.sourcePath)) continue;
+    const sessionId = sessionIdFromCursorTranscriptPath(receipt.sourcePath);
+    if (sessionId === undefined) continue;
+    const key = `${receipt.scopeId}\0${sessionId}`;
+    const prev = cursorBySession.get(key);
+    if (!prev || receipt.capturedAt > prev.capturedAt) {
+      cursorBySession.set(key, receipt);
+    }
+  }
+  return [...chatgpt, ...cursorBySession.values()];
+};
 
 const collapseWs = (text: string): string => text.replace(/\s+/g, ' ').trim();
 

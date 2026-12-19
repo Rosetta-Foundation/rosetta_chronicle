@@ -53,6 +53,26 @@ export interface IContextPacketService {
 
 const vaultRootOf = (dataDir: string): string => join(dataDir, 'vault');
 
+const latestOccurrence = (
+  occs: EligibleOccurrence[],
+): EligibleOccurrence | undefined => {
+  let best: EligibleOccurrence | undefined;
+  for (const occ of occs) {
+    if (
+      best === undefined ||
+      occ.capturedAt > best.capturedAt ||
+      (occ.capturedAt === best.capturedAt &&
+        occ.observationId > best.observationId)
+    ) {
+      best = occ;
+    }
+  }
+  return best;
+};
+
+const cursorNodeStoreKey = (hash: string, sessionId: string): string =>
+  `${hash}\0${sessionId}`;
+
 const emptyCoverage = (): ContextPacketCoverage => ({
   discoveredReceipts: 0,
   invalidReceipts: 0,
@@ -126,7 +146,8 @@ const basePacket = (
  * call SearchService, a model, or persist the packet. Forgotten and
  * unrequested scopes do not appear in output. ChatGPT shards and
  * primary Cursor transcripts are scanned from native bytes. Cursor
- * neighbors stay inside one transcript object.
+ * neighbors stay inside one transcript object. Identical Cursor
+ * bytes under two session paths stay separately attributed.
  */
 @injectable()
 export class ContextPacketService implements IContextPacketService {
@@ -242,7 +263,6 @@ export class ContextPacketService implements IContextPacketService {
     const candidates: PacketCandidate[] = [];
     const shardNodes = new Map<string, DiagnosticNode[]>();
     const shardTopology = new Map<string, ConversationTopology[]>();
-    const cursorHashes = new Set<string>();
     let scannedChatgpt = false;
     let scannedCursor = false;
     let scannedBytes = 0;
@@ -279,78 +299,148 @@ export class ContextPacketService implements IContextPacketService {
       coverage.verifiedShards += 1;
       scannedBytes += verified.byteLength;
       coverage.scannedBytes = scannedBytes;
-      const sourcePath = group[0]?.sourcePath ?? '';
-      const cursorPath = isCursorPrimaryTranscriptPath(sourcePath);
-      const sessionId = cursorPath
-        ? sessionIdFromCursorTranscriptPath(sourcePath)
-        : undefined;
-      if (cursorPath) {
-        scannedCursor = true;
-        cursorHashes.add(hash);
-      } else if (isConversationShardPath(sourcePath)) {
+      const chatgptGroup = group.filter((occ) =>
+        isConversationShardPath(occ.sourcePath),
+      );
+      const cursorGroup = group.filter((occ) =>
+        isCursorPrimaryTranscriptPath(occ.sourcePath),
+      );
+      let hitCandidateCap = false;
+      const collectMatches = (
+        parsedNodes: DiagnosticNode[],
+        primary: EligibleOccurrence,
+      ): boolean => {
+        for (const node of parsedNodes) {
+          coverage.scannedNodes += 1;
+          if (req.isCancelled?.() === true) {
+            return true;
+          }
+          if (
+            req.conversationIds &&
+            req.conversationIds.length > 0 &&
+            !req.conversationIds.includes(node.conversationId)
+          ) {
+            continue;
+          }
+          if (
+            req.beforeEventTime &&
+            node.eventTimeStatus === 'dated' &&
+            node.eventTime !== null &&
+            node.eventTime >= req.beforeEventTime
+          ) {
+            continue;
+          }
+          const matched = matchNodeSelectors(node, req.selectors, matchMode);
+          if (matched === null) continue;
+          if (candidates.length >= budgets.maxCandidates) {
+            coverage.scanComplete = false;
+            coverage.earlyExitReasons.push('candidate-cap');
+            return true;
+          }
+          candidates.push({
+            occurrence: primary,
+            node,
+            selectorIndexes: matched.indexes,
+            reasons: matched.reasons,
+            matchStart: matched.start,
+            matchLength: matched.length,
+            excerptKind: matchMode === 'normalized' ? 'transformed' : 'raw',
+          });
+        }
+        return false;
+      };
+
+      if (chatgptGroup.length > 0) {
         scannedChatgpt = true;
-      }
-      const parsed =
-        cursorPath && sessionId !== undefined
-          ? parseCursorJsonlDiagnostics(verified.bytes, sessionId)
-          : parseShardDiagnostics(verified.bytes);
-      if (parsed.malformedJson) {
-        coverage.failedShards += 1;
-        coverage.scanComplete = false;
-        failures.push({ class: 'parse', code: 'malformed-shard' });
-        continue;
-      }
-      coverage.unsupportedContentCount += parsed.unsupportedNodes;
-      if (parsed.cyclicOrMissingParent) {
-        failures.push({ class: 'topology', code: 'cyclic-or-missing-parent' });
-      }
-      shardNodes.set(hash, parsed.nodes);
-      shardTopology.set(hash, parsed.conversations);
-      const primary = group[0];
-      if (primary === undefined) continue;
-      for (const node of parsed.nodes) {
-        coverage.scannedNodes += 1;
-        if (req.isCancelled?.() === true) {
-          return this.cancelled(
-            req,
-            generatedAt,
-            matchMode,
-            normalizedSelectors,
-          );
-        }
-        if (
-          req.conversationIds &&
-          req.conversationIds.length > 0 &&
-          !req.conversationIds.includes(node.conversationId)
-        ) {
-          continue;
-        }
-        if (
-          req.beforeEventTime &&
-          node.eventTimeStatus === 'dated' &&
-          node.eventTime !== null &&
-          node.eventTime >= req.beforeEventTime
-        ) {
-          continue;
-        }
-        const matched = matchNodeSelectors(node, req.selectors, matchMode);
-        if (matched === null) continue;
-        if (candidates.length >= budgets.maxCandidates) {
+        const parsed = parseShardDiagnostics(verified.bytes);
+        if (parsed.malformedJson) {
+          coverage.failedShards += 1;
           coverage.scanComplete = false;
-          coverage.earlyExitReasons.push('candidate-cap');
-          break;
+          failures.push({ class: 'parse', code: 'malformed-shard' });
+        } else {
+          coverage.unsupportedContentCount += parsed.unsupportedNodes;
+          if (parsed.cyclicOrMissingParent) {
+            failures.push({
+              class: 'topology',
+              code: 'cyclic-or-missing-parent',
+            });
+          }
+          shardNodes.set(hash, parsed.nodes);
+          shardTopology.set(hash, parsed.conversations);
+          const primary = chatgptGroup[0];
+          if (primary !== undefined) {
+            if (req.isCancelled?.() === true) {
+              return this.cancelled(
+                req,
+                generatedAt,
+                matchMode,
+                normalizedSelectors,
+              );
+            }
+            hitCandidateCap = collectMatches(parsed.nodes, primary);
+            if (req.isCancelled?.() === true) {
+              return this.cancelled(
+                req,
+                generatedAt,
+                matchMode,
+                normalizedSelectors,
+              );
+            }
+          }
         }
-        candidates.push({
-          occurrence: primary,
-          node,
-          selectorIndexes: matched.indexes,
-          reasons: matched.reasons,
-          matchStart: matched.start,
-          matchLength: matched.length,
-          excerptKind: matchMode === 'normalized' ? 'transformed' : 'raw',
-        });
       }
-      if (coverage.earlyExitReasons.includes('candidate-cap')) break;
+
+      if (!hitCandidateCap && cursorGroup.length > 0) {
+        scannedCursor = true;
+        const bySession = new Map<string, EligibleOccurrence[]>();
+        for (const occ of cursorGroup) {
+          const sessionId = sessionIdFromCursorTranscriptPath(occ.sourcePath);
+          if (sessionId === undefined) continue;
+          const key = `${occ.scopeId}\0${sessionId}`;
+          const list = bySession.get(key) ?? [];
+          list.push(occ);
+          bySession.set(key, list);
+        }
+        for (const sessionOccs of bySession.values()) {
+          const primary = latestOccurrence(sessionOccs);
+          if (primary === undefined) continue;
+          const sessionId = sessionIdFromCursorTranscriptPath(
+            primary.sourcePath,
+          );
+          if (sessionId === undefined) continue;
+          const parsed = parseCursorJsonlDiagnostics(verified.bytes, sessionId);
+          if ((parsed.malformedLineCount ?? 0) > 0) {
+            coverage.scanComplete = false;
+            failures.push({ class: 'parse', code: 'malformed-jsonl-line' });
+          }
+          if (parsed.partialFinalLine === true) {
+            coverage.scanComplete = false;
+            failures.push({ class: 'parse', code: 'partial-jsonl-line' });
+          }
+          const storeKey = cursorNodeStoreKey(hash, sessionId);
+          shardNodes.set(storeKey, parsed.nodes);
+          shardTopology.set(storeKey, parsed.conversations);
+          if (req.isCancelled?.() === true) {
+            return this.cancelled(
+              req,
+              generatedAt,
+              matchMode,
+              normalizedSelectors,
+            );
+          }
+          hitCandidateCap = collectMatches(parsed.nodes, primary);
+          if (req.isCancelled?.() === true) {
+            return this.cancelled(
+              req,
+              generatedAt,
+              matchMode,
+              normalizedSelectors,
+            );
+          }
+          if (hitCandidateCap) break;
+        }
+      }
+      if (hitCandidateCap) break;
     }
 
     coverage.candidateCount = candidates.length;
@@ -367,19 +457,34 @@ export class ContextPacketService implements IContextPacketService {
       selected.selected,
       shardNodes,
       shardTopology,
-      cursorHashes,
       budgets.maxEvidenceItems,
       req.beforeEventTime,
     );
 
     const items: ContextPacketEvidenceItem[] = withNeighbors.map(
       (candidate, index) => {
-        const alternates = (byHash.get(candidate.occurrence.contentHash) ?? [])
-          .filter(
-            (occ) =>
-              occ.scopeId !== candidate.occurrence.scopeId ||
-              occ.observationId !== candidate.occurrence.observationId,
-          )
+        const hashOccs = byHash.get(candidate.occurrence.contentHash) ?? [];
+        const cursorPrimary = isCursorPrimaryTranscriptPath(
+          candidate.occurrence.sourcePath,
+        );
+        const primarySession = cursorPrimary
+          ? sessionIdFromCursorTranscriptPath(candidate.occurrence.sourcePath)
+          : undefined;
+        const alternates = hashOccs
+          .filter((occ) => {
+            if (
+              occ.scopeId === candidate.occurrence.scopeId &&
+              occ.observationId === candidate.occurrence.observationId
+            ) {
+              return false;
+            }
+            if (!cursorPrimary) return true;
+            return (
+              occ.scopeId === candidate.occurrence.scopeId &&
+              sessionIdFromCursorTranscriptPath(occ.sourcePath) ===
+                primarySession
+            );
+          })
           .map((occ) => ({
             scopeId: occ.scopeId,
             observationId: occ.observationId,
@@ -481,8 +586,10 @@ export class ContextPacketService implements IContextPacketService {
       selected.omissionCounts['packet-byte-budget'] = bounded.dropped;
     }
     coverage.selectedCount = bounded.items.length;
-    coverage.omittedCount =
-      candidates.length - bounded.items.length + bounded.dropped;
+    const keptMatches = bounded.items.filter((item) =>
+      item.reasons.some((reason) => reason !== 'structural-neighbor'),
+    ).length;
+    coverage.omittedCount = Math.max(0, candidates.length - keptMatches);
 
     const assembled = this.finish(
       req,
@@ -566,7 +673,6 @@ export class ContextPacketService implements IContextPacketService {
     selected: PacketCandidate[],
     shardNodes: Map<string, DiagnosticNode[]>,
     shardTopology: Map<string, ConversationTopology[]>,
-    cursorHashes: Set<string>,
     budget: number,
     beforeEventTime?: string,
   ): PacketCandidate[] {
@@ -578,13 +684,21 @@ export class ContextPacketService implements IContextPacketService {
     );
     for (const candidate of selected) {
       if (out.length >= budget) break;
-      const nodes = shardNodes.get(candidate.occurrence.contentHash) ?? [];
-      const topologies =
-        shardTopology.get(candidate.occurrence.contentHash) ?? [];
+      const cursor = isCursorPrimaryTranscriptPath(
+        candidate.occurrence.sourcePath,
+      );
+      const storeKey = cursor
+        ? cursorNodeStoreKey(
+            candidate.occurrence.contentHash,
+            candidate.node.conversationId,
+          )
+        : candidate.occurrence.contentHash;
+      const nodes = shardNodes.get(storeKey) ?? [];
+      const topologies = shardTopology.get(storeKey) ?? [];
       const topo = topologies.find(
         (t) => t.conversationId === candidate.node.conversationId,
       );
-      const neighbors = cursorHashes.has(candidate.occurrence.contentHash)
+      const neighbors = cursor
         ? {
             ...cursorSequentialNeighbors(nodes, candidate.node),
             ambiguous: false,

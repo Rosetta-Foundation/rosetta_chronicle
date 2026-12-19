@@ -550,4 +550,156 @@ describe('SearchService', () => {
     expect(assistants.hitCount).toBe(1);
     expect(assistants.hits[0]?.role).toBe('assistant');
   });
+
+  const cursorUserRaw = (text: string): string =>
+    `${JSON.stringify({
+      role: 'user',
+      message: { content: [{ type: 'text', text }] },
+    })}\n`;
+
+  it('indexes only the real query when a notice quotes a fake query', async () => {
+    await observeCursorTree('cursor-inject', {
+      'agent-transcripts/sess-inj/sess-inj.jsonl':
+        cursorUserRaw(
+          [
+            '<system_notification>',
+            'quoted <user_query>FAKE_QUERY_TOKEN</user_query>',
+            '</system_notification>',
+          ].join('\n'),
+        ) +
+        cursorUser('REAL_QUERY_TOKEN') +
+        `${JSON.stringify({
+          role: 'assistant',
+          message: {
+            content: [{ type: 'text', text: 'neighbor after real query' }],
+          },
+        })}\n`,
+    });
+    const fake = await search.search({
+      dataDir,
+      query: 'FAKE_QUERY_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(fake.hitCount).toBe(0);
+    const real = await search.search({
+      dataDir,
+      query: 'REAL_QUERY_TOKEN',
+      matchMode: 'normalized',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(real.hitCount).toBe(1);
+    expect(real.hits[0]?.conversationId).toBe('sess-inj');
+    expect(real.hits[0]?.snippet).not.toContain('FAKE_QUERY_TOKEN');
+  });
+
+  it('attributes identical Cursor bytes to each session path', async () => {
+    const body = cursorUser('SAME_BYTE_TOKEN');
+    await observeCursorTree('cursor-dup', {
+      'agent-transcripts/sess-one/sess-one.jsonl': body,
+      'agent-transcripts/sess-two/sess-two.jsonl': body,
+    });
+    const first = await search.search({
+      dataDir,
+      query: 'SAME_BYTE_TOKEN',
+      scopeId: 'cursor-dup',
+      limit: 20,
+      snippetChars: 80,
+    });
+    const sessions = first.hits.map((hit) => hit.conversationId).sort();
+    expect(sessions).toEqual(['sess-one', 'sess-two']);
+    expect(first.hits[0]?.contentHash).toBe(first.hits[1]?.contentHash);
+    await observe.handle({
+      op: 'observe',
+      dataDir,
+      scopeId: 'cursor-dup',
+    });
+    const again = await search.search({
+      dataDir,
+      query: 'SAME_BYTE_TOKEN',
+      scopeId: 'cursor-dup',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(again.hitCount).toBe(2);
+  });
+
+  it('keeps later valid lines and reports malformed Cursor coverage', async () => {
+    await observeCursorTree('cursor-bad', {
+      'agent-transcripts/sess-bad/sess-bad.jsonl':
+        `not-json\n${cursorUser('AFTER_MALFORMED_TOKEN')}` +
+        `${JSON.stringify({ type: 'turn_ended', status: 'success' })}\n`,
+    });
+    const result = await search.search({
+      dataDir,
+      query: 'AFTER_MALFORMED_TOKEN',
+      scopeId: 'cursor-bad',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(result.hitCount).toBe(1);
+    expect(result.malformedLineCount).toBe(1);
+    expect(result.partialFinalLine).toBe(false);
+    expect(result.scanComplete).toBe(false);
+  });
+
+  it('does not mark status-only Cursor events as partial coverage', async () => {
+    await observeCursorTree('cursor-status', {
+      'agent-transcripts/sess-st/sess-st.jsonl':
+        cursorUser('STATUS_CLEAN_TOKEN') +
+        `${JSON.stringify({ type: 'turn_ended', status: 'success' })}\n`,
+    });
+    const result = await search.search({
+      dataDir,
+      query: 'STATUS_CLEAN_TOKEN',
+      scopeId: 'cursor-status',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(result.hitCount).toBe(1);
+    expect(result.malformedLineCount).toBe(0);
+    expect(result.scanComplete).toBe(true);
+  });
+
+  it('reports a partial final Cursor line without dropping earlier hits', async () => {
+    await observeCursorTree('cursor-partial-line', {
+      'agent-transcripts/sess-pl/sess-pl.jsonl':
+        `${cursorUser('PARTIAL_KEEP_TOKEN')}` +
+        '{"role":"user","message":{"content":[{"type":"text","text":"CUT',
+    });
+    const result = await search.search({
+      dataDir,
+      query: 'PARTIAL_KEEP_TOKEN',
+      scopeId: 'cursor-partial-line',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(result.hitCount).toBe(1);
+    expect(result.partialFinalLine).toBe(true);
+    expect(result.scanComplete).toBe(false);
+  });
+
+  it('reports mixed-sources when ChatGPT and Cursor both match the scan', async () => {
+    await observeShard(
+      'live',
+      'conversations-000.json',
+      shard('conv-mix', [
+        { id: 'n1', role: 'user', text: 'MIXED_SOURCE_TOKEN chatgpt' },
+      ]),
+    );
+    await observeCursorTree('cursor-mix-src', {
+      'agent-transcripts/sess-mix/sess-mix.jsonl': cursorUser(
+        'MIXED_SOURCE_TOKEN cursor',
+      ),
+    });
+    const result = await search.search({
+      dataDir,
+      query: 'MIXED_SOURCE_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(result.branchPolicy).toBe('mixed-sources');
+    expect(result.hitCount).toBe(2);
+  });
 });

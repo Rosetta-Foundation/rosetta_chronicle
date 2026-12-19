@@ -35,6 +35,8 @@ export interface ShardParseResult {
   malformedConversations: number;
   unsupportedNodes: number;
   cyclicOrMissingParent: boolean;
+  malformedLineCount?: number;
+  partialFinalLine?: boolean;
 }
 
 const MIN_EVENT_MS = Date.UTC(1970, 0, 1);

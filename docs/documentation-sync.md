@@ -156,8 +156,9 @@ Implemented:
   data-dir; `docs/design/context-packet.md`)
 - lexical search and context packets over already-vaulted primary
   Cursor session transcripts (`chronicle search` /
-  `chronicle context-packet`; native JSONL; no Cursor graph; no
-  SQLite; `docs/design/lexical-search.md`)
+  `chronicle context-packet`; native JSONL; session-path attribution;
+  malformed-line coverage; no Cursor graph; no SQLite;
+  `docs/design/lexical-search.md`)
 
 Not implemented:
 

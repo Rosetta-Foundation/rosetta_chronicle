@@ -2,9 +2,11 @@ import {
   cursorNodeId,
   cursorSequentialNeighbors,
   extractCursorUserText,
+  inspectCursorJsonl,
   isCursorPrimaryTranscriptPath,
   parseCursorJsonlDiagnostics,
   sessionIdFromCursorTranscriptPath,
+  walkCursorJsonlNodes,
   walkCursorJsonlTurns,
 } from '../utils/cursor-jsonl-search.utils';
 
@@ -83,6 +85,31 @@ describe('extractCursorUserText', () => {
     expect(
       extractCursorUserText('<system_reminder>runtime only</system_reminder>'),
     ).toBe('');
+    expect(
+      extractCursorUserText(
+        '<image_files>shot.png</image_files>\n<transcript_location>/tmp/x</transcript_location>',
+      ),
+    ).toBe('');
+  });
+
+  it('strips wrappers before extracting user_query bodies', () => {
+    const raw = [
+      '<system_notification>',
+      'quoted <user_query>FAKE_QUERY_TOKEN</user_query>',
+      '</system_notification>',
+      '<user_query>REAL_QUERY_TOKEN</user_query>',
+    ].join('\n');
+    expect(extractCursorUserText(raw)).toBe('REAL_QUERY_TOKEN');
+    expect(extractCursorUserText(raw)).not.toContain('FAKE_QUERY_TOKEN');
+  });
+
+  it('drops unclosed envelopes conservatively', () => {
+    expect(
+      extractCursorUserText(
+        '<system_notification>quoted <user_query>FAKE_OPEN</user_query>',
+      ),
+    ).toBe('');
+    expect(extractCursorUserText('<user_query>UNCLOSED_REAL')).toBe('');
   });
 });
 
@@ -114,6 +141,9 @@ describe('walkCursorJsonlTurns', () => {
     expect(turns[2]?.line).toBe(2);
     expect(turns[2]?.block).toBe(2);
     expect(cursorNodeId(2, 2)).toBe('L2:B2');
+    const nodes = walkCursorJsonlNodes(Buffer.from(`${body}\n`), 'sess-a');
+    expect(nodes[0]?.nodeId).toBe('L1:B0');
+    expect(nodes[0]?.conversationId).toBe('sess-a');
   });
 
   it('skips malformed lines and a partial final line', () => {
@@ -122,10 +152,20 @@ describe('walkCursorJsonlTurns', () => {
     const turns = walkCursorJsonlTurns(Buffer.from(partial), 'sess-b');
     expect(turns).toHaveLength(1);
     expect(turns[0]?.text).toBe('KEEP_LINE');
+    const inspectedPartial = inspectCursorJsonl(Buffer.from(partial), 'sess-b');
+    expect(inspectedPartial.partialFinalLine).toBe(true);
+    expect(inspectedPartial.malformedLineCount).toBe(0);
     const malformed = `not-json\n${userLine('PLAIN_OK')}\n`;
     expect(
       walkCursorJsonlTurns(Buffer.from(malformed), 'sess-b')[0]?.text,
     ).toBe('PLAIN_OK');
+    const inspectedMalformed = inspectCursorJsonl(
+      Buffer.from(malformed),
+      'sess-b',
+    );
+    expect(inspectedMalformed.malformedLineCount).toBe(1);
+    expect(inspectedMalformed.partialFinalLine).toBe(false);
+    expect(inspectedMalformed.turns[0]?.text).toBe('PLAIN_OK');
   });
 
   it('indexes a string message body and skips non-object lines', () => {
@@ -144,7 +184,20 @@ describe('walkCursorJsonlTurns', () => {
       Buffer.from(`${body}\n`),
       'sess-s',
     );
-    expect(parsed.unsupportedNodes).toBeGreaterThanOrEqual(2);
+    expect(parsed.unsupportedNodes).toBe(0);
+    expect(parsed.malformedLineCount).toBe(1);
+    expect(parsed.partialFinalLine).toBe(false);
+  });
+
+  it('does not treat status events as malformed coverage', () => {
+    const body = [
+      userLine('<user_query>STATUS_OK</user_query>'),
+      JSON.stringify({ type: 'turn_ended', status: 'success' }),
+    ].join('\n');
+    const inspected = inspectCursorJsonl(Buffer.from(`${body}\n`), 'sess-st');
+    expect(inspected.turns).toHaveLength(1);
+    expect(inspected.malformedLineCount).toBe(0);
+    expect(inspected.partialFinalLine).toBe(false);
   });
 
   it('keeps replayed prompts as separate line evidence', () => {

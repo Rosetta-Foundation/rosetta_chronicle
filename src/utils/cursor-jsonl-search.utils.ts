@@ -9,13 +9,30 @@ import type {
  * Injected wrappers Cursor writes around a human turn. These are not
  * conversational evidence and must not be indexed.
  */
-const INJECTED_TAG_RE =
-  /<(external_links|attached_files|user_info|system_reminder|system_notification|timestamp|rules|agent_transcripts|agent_skills|environment|command_context)>[\s\S]*?<\/\1>/g;
+const INJECTED_TAGS = [
+  'external_links',
+  'attached_files',
+  'image_files',
+  'user_info',
+  'system_reminder',
+  'system_notification',
+  'timestamp',
+  'rules',
+  'agent_transcripts',
+  'agent_skills',
+  'environment',
+  'command_context',
+  'transcript_location',
+] as const;
 
-const USER_QUERY_RE = /<user_query>([\s\S]*?)<\/user_query>/g;
-
-const HARNESS_ONLY_RE =
-  /<(system_reminder|system_notification|agent_transcripts|agent_skills|environment|user_info)>/i;
+const INJECTED_TAG_ALT = INJECTED_TAGS.join('|');
+const INJECTED_CLOSED_RE = new RegExp(
+  `<(${INJECTED_TAG_ALT})>[\\s\\S]*?<\\/\\1>`,
+  'gi',
+);
+const INJECTED_OPEN_RE = new RegExp(`<(${INJECTED_TAG_ALT})\\b[^>]*>`, 'i');
+const USER_QUERY_RE = /<user_query>([\s\S]*?)<\/user_query>/gi;
+const USER_QUERY_OPEN_RE = /<user_query\b[^>]*>/i;
 
 export interface CursorJsonlTurn {
   sessionId: string;
@@ -23,6 +40,12 @@ export interface CursorJsonlTurn {
   block: number;
   role: 'user' | 'assistant';
   text: string;
+}
+
+export interface CursorJsonlInspection {
+  turns: CursorJsonlTurn[];
+  malformedLineCount: number;
+  partialFinalLine: boolean;
 }
 
 const pathParts = (sourcePath: string): string[] =>
@@ -65,28 +88,44 @@ export const sessionIdFromCursorTranscriptPath = (
 export const cursorNodeId = (line: number, block: number): string =>
   `L${line}:B${block}`;
 
-const stripInjectedWrappers = (text: string): string =>
-  text.replace(INJECTED_TAG_RE, '').trim();
+const stripClosedInjectedWrappers = (text: string): string => {
+  let current = text;
+  let previous = '';
+  while (current !== previous) {
+    previous = current;
+    current = current.replace(INJECTED_CLOSED_RE, '');
+  }
+  return current;
+};
+
+const dropUnclosedInjectedWrappers = (text: string): string => {
+  const match = INJECTED_OPEN_RE.exec(text);
+  if (match === null || match.index === undefined) return text;
+  return text.slice(0, match.index);
+};
 
 /**
- * Extract searchable user text. Prefer `<user_query>` bodies. Plain
- * user messages remain searchable after wrapper stripping. Harness-only
- * user-role events with no remaining prompt text are omitted.
+ * Extract searchable user text. Injected outer runtime wrappers are
+ * removed before `<user_query>` extraction so quoted queries inside
+ * notices cannot masquerade as user speech. Unclosed envelopes are
+ * dropped conservatively. Plain user messages remain searchable.
  */
 export const extractCursorUserText = (raw: string): string => {
+  const withoutClosed = stripClosedInjectedWrappers(raw);
+  const stripped = dropUnclosedInjectedWrappers(withoutClosed).trim();
+  if (stripped.length === 0) return '';
   const queries: string[] = [];
   USER_QUERY_RE.lastIndex = 0;
-  let match: RegExpExecArray | null = USER_QUERY_RE.exec(raw);
+  let match: RegExpExecArray | null = USER_QUERY_RE.exec(stripped);
   while (match !== null) {
     const body = (match[1] ?? '').trim();
     if (body.length > 0) queries.push(body);
-    match = USER_QUERY_RE.exec(raw);
+    match = USER_QUERY_RE.exec(stripped);
   }
   if (queries.length > 0) return queries.join('\n');
-  if (HARNESS_ONLY_RE.test(raw) && stripInjectedWrappers(raw).length === 0) {
-    return '';
-  }
-  return stripInjectedWrappers(raw);
+  if (USER_QUERY_OPEN_RE.test(stripped)) return '';
+  if (INJECTED_OPEN_RE.test(stripped)) return '';
+  return stripped;
 };
 
 const textBlocksOf = (
@@ -112,56 +151,89 @@ const textBlocksOf = (
 const searchableText = (role: 'user' | 'assistant', raw: string): string =>
   role === 'user' ? extractCursorUserText(raw) : raw;
 
-const splitJsonlLines = (bytes: Buffer): string[] => {
+const splitJsonlLines = (
+  bytes: Buffer,
+): { lines: string[]; endsWithNl: boolean } => {
   const raw = bytes.toString('utf8');
-  if (raw.length === 0) return [];
+  if (raw.length === 0) return { lines: [], endsWithNl: true };
   const endsWithNl = raw.endsWith('\n');
   const lines = raw.split('\n').map((line) => line.replace(/\r$/, ''));
   if (endsWithNl && lines[lines.length - 1] === '') {
     lines.pop();
   }
-  return lines;
+  return { lines, endsWithNl };
+};
+
+type InspectedLine =
+  | { kind: 'empty' }
+  | { kind: 'malformed' }
+  | { kind: 'status' }
+  | {
+      kind: 'turn';
+      role: 'user' | 'assistant';
+      parsed: Record<string, unknown>;
+    };
+
+const inspectLine = (line: string): InspectedLine => {
+  if (line.trim().length === 0) return { kind: 'empty' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return { kind: 'malformed' };
+  }
+  if (!isRecord(parsed)) return { kind: 'malformed' };
+  const role = parsed['role'];
+  if (role !== 'user' && role !== 'assistant') return { kind: 'status' };
+  return { kind: 'turn', role, parsed };
 };
 
 /**
- * Walk indexable user/assistant text blocks in a primary Cursor
- * transcript. Malformed lines and a partial final line are skipped.
- * Tool blocks, status lines, and wrapper-only user events are omitted.
- * Does not invent timestamps or a vendor graph.
+ * Inspect a primary Cursor transcript. Later valid lines are kept.
+ * Malformed JSON and a partial final line are reported separately
+ * from legitimate non-conversational status events.
  */
-export const walkCursorJsonlTurns = (
+export const inspectCursorJsonl = (
   bytes: Buffer,
   sessionId: string,
-): CursorJsonlTurn[] => {
-  const lines = splitJsonlLines(bytes);
-  const out: CursorJsonlTurn[] = [];
+): CursorJsonlInspection => {
+  const { lines, endsWithNl } = splitJsonlLines(bytes);
+  const turns: CursorJsonlTurn[] = [];
+  let malformedLineCount = 0;
+  let partialFinalLine = false;
   lines.forEach((line, index) => {
-    const lineNo = index + 1;
-    if (line.trim().length === 0) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
+    const inspected = inspectLine(line);
+    const isLast = index === lines.length - 1;
+    if (inspected.kind === 'empty' || inspected.kind === 'status') return;
+    if (inspected.kind === 'malformed') {
+      if (isLast && !endsWithNl) partialFinalLine = true;
+      else malformedLineCount += 1;
       return;
     }
-    if (!isRecord(parsed)) return;
-    const role = parsed['role'];
-    if (role !== 'user' && role !== 'assistant') return;
-    const blocks = textBlocksOf(parsed['message']);
+    const blocks = textBlocksOf(inspected.parsed['message']);
     for (const item of blocks) {
-      const text = searchableText(role, item.text);
+      const text = searchableText(inspected.role, item.text);
       if (text.length === 0) continue;
-      out.push({
+      turns.push({
         sessionId,
-        line: lineNo,
+        line: index + 1,
         block: item.block,
-        role,
+        role: inspected.role,
         text,
       });
     }
   });
-  return out;
+  return { turns, malformedLineCount, partialFinalLine };
 };
+
+/**
+ * Walk indexable user/assistant text blocks in a primary Cursor
+ * transcript. Does not invent timestamps or a vendor graph.
+ */
+export const walkCursorJsonlTurns = (
+  bytes: Buffer,
+  sessionId: string,
+): CursorJsonlTurn[] => inspectCursorJsonl(bytes, sessionId).turns;
 
 /** Search-hit nodes for one vaulted Cursor transcript object. */
 export const walkCursorJsonlNodes = (
@@ -209,33 +281,16 @@ const diagnosticFromTurn = (
 /**
  * Diagnostic walk for context packets. Sequential parent ids record
  * file order only. They are not a vendor conversation graph.
+ * Status events are not counted as unsupported content.
  */
 export const parseCursorJsonlDiagnostics = (
   bytes: Buffer,
   sessionId: string,
 ): ShardParseResult => {
-  const lines = splitJsonlLines(bytes);
-  let unsupportedNodes = 0;
-  for (const line of lines) {
-    if (line.trim().length === 0) continue;
-    try {
-      const parsed: unknown = JSON.parse(line);
-      if (!isRecord(parsed)) {
-        unsupportedNodes += 1;
-        continue;
-      }
-      const role = parsed['role'];
-      if (role !== 'user' && role !== 'assistant') {
-        unsupportedNodes += 1;
-      }
-    } catch {
-      unsupportedNodes += 1;
-    }
-  }
-  const turns = walkCursorJsonlTurns(bytes, sessionId);
+  const inspected = inspectCursorJsonl(bytes, sessionId);
   const nodes: DiagnosticNode[] = [];
   let prevId: string | null = null;
-  for (const turn of turns) {
+  for (const turn of inspected.turns) {
     nodes.push(diagnosticFromTurn(turn, prevId));
     prevId = cursorNodeId(turn.line, turn.block);
   }
@@ -249,8 +304,10 @@ export const parseCursorJsonlDiagnostics = (
     ],
     malformedJson: false,
     malformedConversations: 0,
-    unsupportedNodes,
+    unsupportedNodes: 0,
     cyclicOrMissingParent: false,
+    malformedLineCount: inspected.malformedLineCount,
+    partialFinalLine: inspected.partialFinalLine,
   };
 };
 

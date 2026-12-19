@@ -51,10 +51,18 @@ message endorses quoted assistant text.
   `conversationId` is the session id. `nodeId` is `L<line>:B<block>`.
   Neighbors are the previous/next indexable block in that same
   transcript object. They never cross sessions, hashes, or ChatGPT
-  shards. Cursor nodes are undated (`eventTimeStatus: unknown`).
+  shards. Identical vaulted bytes for two session paths stay two
+  attributed sessions. Repeated snapshots of one session remain
+  alternate occurrences of that session. ChatGPT hash grouping is
+  unchanged. Cursor nodes are undated (`eventTimeStatus: unknown`).
   Packet `sourceTimeSemantics` is `vendor-create-time` for ChatGPT-only
   scans, `absent` for Cursor-only scans, and `mixed` when both were
   scanned.
+- Malformed or partial Cursor JSONL keeps later valid evidence and
+  marks the packet `partial` with `scanComplete: false`. Status
+  events such as `turn_ended` are not unsupported content.
+  `omittedCount` counts unmatched or budget-dropped candidates and
+  does not go negative when neighbors are attached.
 - Mandatory cautions always present: `identityResolution:
   not-performed`, `conceptOrigin: not-established`, expression is not
   endorsement.

@@ -209,6 +209,7 @@ Commands:
                       Stopped scopes remain searchable. --role filters
                       hits (user or assistant). --match raw is the
                       default; normalized is a second inspectable rewrite.
+                      Malformed Cursor JSONL is reported on scanComplete.
   context-packet      Read-only bounded evidence packet over vaulted
                       ChatGPT shards and primary Cursor transcripts.
                       Requires --request JSON with explicit dataDir and

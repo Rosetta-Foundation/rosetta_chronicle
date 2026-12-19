@@ -167,7 +167,10 @@ bytes and primary Cursor transcripts identified by native layout
 persist an index, invoke a model, search forgotten scopes, or scan
 arbitrary JSONL or subagent logs. ChatGPT branch policy is every
 mapping node with text. Cursor hits terminate at content hash plus
-JSONL line/block. `--role` filters hits; it is not a new matcher.
+JSONL line/block and stay attributed to the session path even when
+two sessions vault identical bytes. Malformed Cursor JSONL is
+reported on search coverage fields. `--role` filters hits; it is not
+a new matcher.
 `--match normalized` is a second inspectable lexical mode
 (whitespace + `*`/`_`), not a silent change to raw. `contentHash` is
 the vault object. See `docs/design/lexical-search.md`.
@@ -177,7 +180,10 @@ Context packet is an eleventh handler:
 receipt, and vault repositories (diagnostic/verified methods). It
 assembles one bounded JSON evidence packet from explicit selectors
 over the same ChatGPT shards and primary Cursor transcripts. Cursor
-neighbors stay inside one transcript object. It does not call
+neighbors stay inside one transcript object. Identical Cursor bytes
+under two session paths remain separately attributed. Malformed
+Cursor JSONL makes the packet partial without dropping later valid
+lines. It does not call
 `SearchService`, persist a packet, resolve identity, invent Cursor
 timestamps, or inherit the live default data-dir. Derived/evaluation
 attachment is deferred until a verified vault-to-graph membership

@@ -796,6 +796,7 @@ describe('ContextPacketService', () => {
     );
     expect(neighbor?.excerpt).toContain('System beta');
     expect(neighbor?.ref.conversationId).toBe('sess-pkt');
+    expect(packet.coverage.omittedCount).toBeGreaterThanOrEqual(0);
     expect(
       packet.limitations.some(
         (item) => item.code === 'cursor-event-time-absent',
@@ -826,5 +827,153 @@ describe('ContextPacketService', () => {
     expect(
       neighborTexts.some((text) => text.includes('CROSS_B_NEIGHBOR')),
     ).toBe(false);
+  });
+
+  const observeCursorTree = async (
+    scopeId: string,
+    files: Record<string, string>,
+  ): Promise<void> => {
+    const root = join(dataDir, scopeId);
+    for (const [rel, body] of Object.entries(files)) {
+      const path = join(root, rel);
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, body);
+    }
+    await observe.handle({
+      op: 'init',
+      dataDir,
+      scopeId,
+      filePath: root,
+    });
+    await observe.handle({ op: 'observe', dataDir, scopeId });
+  };
+
+  it('does not treat a quoted fake query as packet evidence', async () => {
+    await observeCursor('cursor-fake', 'sess-fake', [
+      JSON.stringify({
+        role: 'user',
+        message: {
+          content: [
+            {
+              type: 'text',
+              text: [
+                '<system_notification>',
+                'quoted <user_query>FAKE_PACKET_TOKEN</user_query>',
+                '</system_notification>',
+              ].join('\n'),
+            },
+          ],
+        },
+      }),
+      cursorUser('REAL_PACKET_TOKEN'),
+      cursorAssistant('real neighbor'),
+    ]);
+    const fake = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-fake'],
+      selectors: ['FAKE_PACKET_TOKEN'],
+    });
+    expect(fake.evidence).toEqual([]);
+    const real = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-fake'],
+      selectors: ['REAL_PACKET_TOKEN'],
+    });
+    expect(excerpts(real)).toContain('REAL_PACKET_TOKEN');
+    expect(excerpts(real)).not.toContain('FAKE_PACKET_TOKEN');
+    expect(
+      real.evidence.some((item) => item.ref.conversationId === 'sess-fake'),
+    ).toBe(true);
+  });
+
+  it('attributes identical Cursor bytes to each session in packets', async () => {
+    const body = `${cursorUser('PACKET_SAME_BYTE')}\n`;
+    await observeCursorTree('cursor-same', {
+      'agent-transcripts/sess-p1/sess-p1.jsonl': body,
+      'agent-transcripts/sess-p2/sess-p2.jsonl': body,
+    });
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-same'],
+      selectors: ['PACKET_SAME_BYTE'],
+    });
+    const sessions = [
+      ...new Set(packet.evidence.map((item) => item.ref.conversationId)),
+    ].sort();
+    expect(sessions).toEqual(['sess-p1', 'sess-p2']);
+    await observe.handle({
+      op: 'observe',
+      dataDir,
+      scopeId: 'cursor-same',
+    });
+    const again = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-same'],
+      selectors: ['PACKET_SAME_BYTE'],
+    });
+    const againSessions = [
+      ...new Set(again.evidence.map((item) => item.ref.conversationId)),
+    ].sort();
+    expect(againSessions).toEqual(['sess-p1', 'sess-p2']);
+    const match = again.evidence.find((item) =>
+      item.reasons.includes('literal-match'),
+    );
+    expect(match?.alternateOccurrences.length).toBeGreaterThanOrEqual(1);
+    expect(
+      match?.alternateOccurrences.every((occ) => occ.scopeId === 'cursor-same'),
+    ).toBe(true);
+  });
+
+  it('keeps later valid packet evidence and reports malformed JSONL', async () => {
+    await observeCursorTree('cursor-partial', {
+      'agent-transcripts/sess-part/sess-part.jsonl':
+        `not-json\n${cursorUser('PACKET_AFTER_BAD')}\n` +
+        `${JSON.stringify({ type: 'turn_ended', status: 'success' })}\n`,
+    });
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-partial'],
+      selectors: ['PACKET_AFTER_BAD'],
+    });
+    expect(packet.status).toBe('partial');
+    expect(packet.coverage.scanComplete).toBe(false);
+    expect(
+      packet.failures.some((item) => item.code === 'malformed-jsonl-line'),
+    ).toBe(true);
+    expect(excerpts(packet)).toContain('PACKET_AFTER_BAD');
+    expect(packet.coverage.unsupportedContentCount).toBe(0);
+  });
+
+  it('does not treat Cursor status events as unsupported packet content', async () => {
+    await observeCursor('cursor-ok-status', 'sess-ok', [
+      cursorUser('PACKET_STATUS_OK'),
+      JSON.stringify({ type: 'turn_ended', status: 'success' }),
+    ]);
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-ok-status'],
+      selectors: ['PACKET_STATUS_OK'],
+    });
+    expect(packet.status).toBe('ok');
+    expect(packet.coverage.scanComplete).toBe(true);
+    expect(packet.coverage.unsupportedContentCount).toBe(0);
+  });
+
+  it('reports a partial final Cursor line on the packet', async () => {
+    await observeCursorTree('cursor-pkt-partial', {
+      'agent-transcripts/sess-pp/sess-pp.jsonl':
+        `${cursorUser('PACKET_PARTIAL_KEEP')}\n` +
+        '{"role":"user","message":{"content":[{"type":"text","text":"CUT',
+    });
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-pkt-partial'],
+      selectors: ['PACKET_PARTIAL_KEEP'],
+    });
+    expect(packet.status).toBe('partial');
+    expect(
+      packet.failures.some((item) => item.code === 'partial-jsonl-line'),
+    ).toBe(true);
+    expect(excerpts(packet)).toContain('PACKET_PARTIAL_KEEP');
   });
 });

@@ -1420,6 +1420,12 @@ export interface LexicalSearchResult {
   nodesScanned: number;
   scopesSkippedForgotten: number;
   elapsedMs: number;
+  /** Cursor JSONL lines that failed to parse. ChatGPT scans report 0. */
+  malformedLineCount: number;
+  /** True when a Cursor transcript ended with an incomplete JSON line. */
+  partialFinalLine: boolean;
+  /** False when Cursor JSONL coverage has a malformed or partial hole. */
+  scanComplete: boolean;
   error?: string;
 }
 

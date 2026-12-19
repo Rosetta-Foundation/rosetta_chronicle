@@ -18,11 +18,13 @@ import {
   normalizeLexicalText,
   uniqueSearchableReceipts,
   walkShardNodes,
+  type ShardNode,
 } from '../utils/lexical-search.utils';
 import {
+  cursorNodeId,
+  inspectCursorJsonl,
   isCursorPrimaryTranscriptPath,
   sessionIdFromCursorTranscriptPath,
-  walkCursorJsonlNodes,
 } from '../utils/cursor-jsonl-search.utils';
 
 /**
@@ -34,6 +36,8 @@ import {
  * `--match normalized` rewrites query and haystack visibly; it does
  * not replace `raw`. Cursor hits use extracted conversational text
  * and line/block coordinates; they do not invent timestamps.
+ * Malformed or partial Cursor JSONL is reported on the result
+ * coverage fields; later valid lines are still searched.
  */
 export interface ISearchService {
   search(input: LexicalSearchInput): Promise<LexicalSearchResult>;
@@ -66,6 +70,9 @@ const emptyResult = (
   nodesScanned: 0,
   scopesSkippedForgotten: 0,
   elapsedMs,
+  malformedLineCount: 0,
+  partialFinalLine: false,
+  scanComplete: true,
   ...(extras?.error ? { error: extras.error } : {}),
 });
 
@@ -149,6 +156,8 @@ export class SearchService implements ISearchService {
     let shardsScanned = 0;
     let scannedChatgpt = false;
     let scannedCursor = false;
+    let malformedLineCount = 0;
+    let partialFinalLine = false;
     const limit = Math.max(0, input.limit);
     const snippetChars = Math.max(0, input.snippetChars);
 
@@ -168,10 +177,22 @@ export class SearchService implements ISearchService {
       else if (isConversationShardPath(receipt.sourcePath)) {
         scannedChatgpt = true;
       }
-      const nodes =
-        cursorPath && sessionId !== undefined
-          ? walkCursorJsonlNodes(bytes, sessionId)
-          : walkShardNodes(bytes);
+      let nodes: ShardNode[];
+      if (cursorPath && sessionId !== undefined) {
+        const inspected = inspectCursorJsonl(bytes, sessionId);
+        malformedLineCount += inspected.malformedLineCount;
+        if (inspected.partialFinalLine) partialFinalLine = true;
+        nodes = inspected.turns.map((turn) => ({
+          conversationId: turn.sessionId,
+          nodeId: cursorNodeId(turn.line, turn.block),
+          role: turn.role,
+          text: turn.text,
+          line: turn.line,
+          block: turn.block,
+        }));
+      } else {
+        nodes = walkShardNodes(bytes);
+      }
       for (const node of nodes) {
         nodesScanned += 1;
         if (hits.length >= limit) break;
@@ -215,6 +236,9 @@ export class SearchService implements ISearchService {
       nodesScanned,
       scopesSkippedForgotten: skippedForgotten,
       elapsedMs: Date.now() - started,
+      malformedLineCount,
+      partialFinalLine,
+      scanComplete: malformedLineCount === 0 && !partialFinalLine,
     };
   }
 }

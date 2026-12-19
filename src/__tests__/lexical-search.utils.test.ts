@@ -88,6 +88,31 @@ describe('uniqueSearchableReceipts', () => {
     expect(unique).toHaveLength(1);
     expect(unique[0]?.contentHash).toBe('dd');
   });
+
+  it('keeps identical Cursor bytes under distinct session paths', () => {
+    const receipts = [
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-one/sess-one.jsonl',
+        observationId: 'obs-one',
+      }),
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-two/sess-two.jsonl',
+        observationId: 'obs-two',
+        capturedAt: '2026-09-02T00:00:00.000Z',
+      }),
+      receipt({
+        contentHash: 'same',
+        sourcePath: '/x/agent-transcripts/sess-one/sess-one.jsonl',
+        observationId: 'obs-one-later',
+        capturedAt: '2026-09-03T00:00:00.000Z',
+      }),
+    ];
+    const unique = uniqueSearchableReceipts(receipts, new Set(['keep']));
+    const ids = unique.map((item) => item.observationId).sort();
+    expect(ids).toEqual(['obs-one-later', 'obs-two']);
+  });
 });
 
 describe('normalizeLexicalText', () => {

@@ -532,10 +532,12 @@ describe('chronicle CLI', () => {
       const body = JSON.parse(found.stdout) as {
         hitCount: number;
         branchPolicy: string;
+        scanComplete: boolean;
         hits: { conversationId: string; nodeId: string; line?: number }[];
       };
       expect(body.hitCount).toBe(1);
       expect(body.branchPolicy).toBe('cursor-jsonl-lines');
+      expect(body.scanComplete).toBe(true);
       expect(body.hits[0]?.conversationId).toBe(sessionId);
       expect(body.hits[0]?.nodeId).toBe('L1:B0');
       expect(body.hits[0]?.line).toBe(1);

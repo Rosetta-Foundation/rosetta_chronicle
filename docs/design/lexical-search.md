@@ -53,14 +53,25 @@ matches, or what the operator believed.
 - Cursor `conversationId` is the session id from the path.
   `nodeId` is `L<line>:B<block>` (1-based JSONL line, content-block
   index). Hits also carry `line` and `block`.
-- Cursor indexes user and assistant `text` blocks only. `<user_query>`
-  bodies are the user haystack when present. Plain user messages
-  remain searchable after injected wrappers are stripped. Tool
-  inputs, tool results, system reminders, environment wrappers, and
-  harness-only user-role events are not indexed.
+- Cursor indexes user and assistant `text` blocks only. Injected
+  wrappers (`system_notification`, `system_reminder`, `rules`,
+  `image_files`, `transcript_location`, and the other runtime tags)
+  are removed before `<user_query>` extraction. A notice that quotes
+  a fake query is not user speech. Unclosed envelopes are dropped.
+  Plain user messages remain searchable after wrappers are stripped.
+  Tool inputs, tool results, and harness-only user-role events are
+  not indexed.
+- Cursor receipts stay attributed by scope and session path even when
+  two sessions vault identical bytes. Repeated snapshots of the same
+  session remain one search object. ChatGPT shards stay unique by
+  content hash.
 - A replayed prompt after context compression and a genuine repeated
   prompt are both retained as separate line evidence. Identical bytes
   observed twice remain one vault object.
+- Malformed Cursor JSONL lines are skipped, later valid lines are
+  still searched, and the result reports `malformedLineCount`,
+  `partialFinalLine`, and `scanComplete`. Status events such as
+  `turn_ended` are not coverage holes.
 - Matching is a case-insensitive **substring**, not a token or word
   boundary. `path` hits `empathy` and `paths`. Markdown markers such
   as `**` are part of the stored text and break an unformatted phrase
@@ -84,6 +95,10 @@ matches, or what the operator believed.
 - Unknown `--scope` → `not-found` (exit 1)
 - Empty query → `invalid` (exit 1)
 - Zero hits → `ok` with `hitCount: 0` (so latency is still reported)
+- Cursor JSONL parse holes keep `status: ok` and set
+  `scanComplete: false`. Consumers must inspect those coverage
+  fields. ChatGPT scans report `malformedLineCount: 0` and
+  `scanComplete: true`.
 
 ## Out of scope (must be earned)
 
