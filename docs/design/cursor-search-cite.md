@@ -101,4 +101,6 @@ observe of `sess-cli-cite` stored different text on line 1.
 ## Out of scope
 
 All-snapshot search, a standing index, ChatGPT citation reopen,
-backup, live-file fallback, and raw runtime/tool/wrapper export.
+live-file fallback, and raw runtime/tool/wrapper export.
+Portable vault backup is a separate command; see
+`docs/design/portable-evidence-backup.md`.

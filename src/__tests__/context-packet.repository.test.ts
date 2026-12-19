@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -35,6 +35,38 @@ describe('diagnostic observe config', () => {
       isObserveConfigShape({ version: 1, stopped: false, scopes: [] }),
     ).toBe(true);
   });
+
+  it('exclusive-creates config and refuses overwrite or symlink', async () => {
+    const config = {
+      version: 1 as const,
+      stopped: true,
+      scopes: [
+        {
+          id: 'live',
+          kind: 'file' as const,
+          path: 'restored:live',
+          stopped: true,
+          forgotten: false,
+        },
+      ],
+    };
+    const first = await repo.writeExclusive(dir, config);
+    expect(first.ok).toBe(true);
+    const again = await repo.writeExclusive(dir, config);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.reason).toBe('exists');
+    const linkDir = mkdtempSync(join(tmpdir(), 'cfg-link-'));
+    try {
+      const { symlinkSync } = await import('fs');
+      symlinkSync(join(dir, 'config.json'), join(linkDir, 'config.json'));
+      const linked = await repo.writeExclusive(linkDir, config);
+      expect(linked.ok).toBe(false);
+      const readLinked = await repo.readResolved(linkDir);
+      expect(readLinked.ok).toBe(false);
+    } finally {
+      rmSync(linkDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('diagnostic receipts', () => {
@@ -63,6 +95,9 @@ describe('diagnostic receipts', () => {
       repo.append(dir, { ...receipt, scopeId: 'second' }),
     ).rejects.toMatchObject({ code: 'EEXIST' });
     expect(await repo.list(dir)).toEqual([receipt]);
+    const raw = readFileSync(repo.receiptPath(dir, 'obs-shared'));
+    expect(raw.length).toBeGreaterThan(0);
+    expect(repo.receiptPath(dir, 'obs-shared')).toContain('obs-shared.json');
   });
 
   it('counts malformed JSON that list() would skip', async () => {
@@ -89,6 +124,18 @@ describe('diagnostic receipts', () => {
     expect(listed).toHaveLength(1);
     expect(resolved.invalid).toBe(1);
     expect(resolved.receipts).toHaveLength(1);
+  });
+
+  it('no-follow inventory counts symlink and oversize receipts invalid', async () => {
+    const receipts = join(dir, 'receipts');
+    const { mkdirSync, symlinkSync } = await import('fs');
+    mkdirSync(receipts, { recursive: true });
+    writeFileSync(join(dir, 'outside.json'), '{"x":1}\n');
+    symlinkSync(join(dir, 'outside.json'), join(receipts, 'link.json'));
+    writeFileSync(join(receipts, 'huge.json'), 'x'.repeat(32));
+    const listed = await repo.listResolvedNoFollow(dir, 8, 16);
+    expect(listed.invalid).toBeGreaterThan(0);
+    expect(listed.receipts).toHaveLength(0);
   });
 });
 

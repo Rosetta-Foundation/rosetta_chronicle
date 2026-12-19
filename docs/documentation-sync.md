@@ -159,6 +159,13 @@ Implemented:
   `chronicle context-packet`; native JSONL; session-path attribution;
   malformed-line coverage; no Cursor graph; no SQLite;
   `docs/design/lexical-search.md`)
+- portable local backup and verified recovery of explicitly
+  selected vault evidence (`chronicle backup` / `restore` /
+  `recover-evidence`; original bytes and receipt provenance;
+  digest and size checks; no-overwrite restore; no live
+  re-observe; restore refuses live or unrelated destination
+  config before writing; `docs/design/portable-evidence-backup.md`;
+  proposed `docs/adr/0001-portable-local-evidence-backup.md`)
 
 Not implemented:
 
@@ -177,6 +184,9 @@ Not implemented:
 - bulk conversation scan
 - Cursor source graph, subagent-log search, or a standing Cursor
   index
+- scheduled encrypted remote replication, native session
+  snapshots, attachment unpack pipelines, or application
+  encryption for evidence backup
 - biography, profile, or materialized current-understanding artifact
 - a new E7 schema or handler (E7 was a private experiment on
   existing E5/E6 machinery;

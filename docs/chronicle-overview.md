@@ -86,6 +86,14 @@ conversation shards and primary Cursor session transcripts already
 in the vault. Search-cite reopens Cursor citations only. None of
 these resolve identity or extend frozen `Activity`.
 
+Portable local custody of selected vault evidence is
+`chronicle backup`, `chronicle restore`, and
+`chronicle recover-evidence`. Those commands copy or recover
+original bytes plus receipt provenance. They do not interpret
+conversations, re-observe live sources, merge into a live
+data-dir, or upload a remote replica. See
+[`docs/design/portable-evidence-backup.md`](docs/design/portable-evidence-backup.md).
+
 ## Future repositories
 
 Potential future repositories (not to be created until Chronicle proves the core concepts):

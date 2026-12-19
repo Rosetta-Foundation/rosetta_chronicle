@@ -24,4 +24,39 @@ module.exports = {
   // CLI is exercised end-to-end in cli.test.ts via child_process against the
   // built artifact, which V8 in-process coverage cannot attribute.
   collectCoverageFrom: ['src/**/*.ts', '!src/**/*.test.ts', '!src/bin/**'],
+  // New portable-evidence modules must stay above 90% when coverage
+  // is collected (`bun run test:coverage`). CLI wiring is covered by
+  // child_process e2e tests and excluded from this metric with src/bin.
+  coverageThreshold: {
+    './src/evidence-backup.handler.ts': {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    './src/services/evidence-backup.service.ts': {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    './src/repositories/evidence-backup-bundle.repository.ts': {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    './src/repositories/private-exclusive-file.repository.ts': {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+    './src/utils/evidence-backup.utils.ts': {
+      branches: 90,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+  },
 };

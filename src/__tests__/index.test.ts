@@ -14,6 +14,7 @@ import {
   getObserveHandler,
   getSearchHandler,
   getContextPacketHandler,
+  getEvidenceBackupHandler,
 } from '../index';
 import { CHRONICLE_TOKENS } from '../tokens';
 
@@ -140,6 +141,14 @@ describe('getSearchHandler', () => {
 describe('getContextPacketHandler', () => {
   it('resolves the context-packet handler with its dependency graph', () => {
     const handler = getContextPacketHandler();
+    expect(handler).toBeDefined();
+    expect(typeof handler.handle).toBe('function');
+  });
+});
+
+describe('getEvidenceBackupHandler', () => {
+  it('resolves the evidence-backup handler with its dependency graph', () => {
+    const handler = getEvidenceBackupHandler();
     expect(handler).toBeDefined();
     expect(typeof handler.handle).toBe('function');
   });

@@ -1646,3 +1646,127 @@ export interface SearchCiteResult {
   /** False when Cursor JSONL coverage has a malformed or partial hole. */
   scanComplete?: boolean;
 }
+
+/**
+ * Portable local backup of explicitly selected vault evidence.
+ * Original object bytes plus observation receipts. Not Activity.
+ */
+export type EvidenceBackupStatus =
+  | 'ok'
+  | 'invalid'
+  | 'not-found'
+  | 'no-config'
+  | 'withheld'
+  | 'integrity'
+  | 'conflict';
+
+export interface EvidenceBackupFailure {
+  status: Exclude<EvidenceBackupStatus, 'ok'>;
+  error: string;
+  hint: string;
+}
+
+export interface EvidenceBackupInput {
+  dataDir: string;
+  outputDir: string;
+  scopeIds: string[];
+  contentHashes?: string[];
+  createdAt?: string;
+}
+
+export interface EvidenceBackupSuccess {
+  status: 'ok';
+  scopeCount: number;
+  objectCount: number;
+  receiptCount: number;
+  bytes: number;
+}
+
+export type EvidenceBackupResult =
+  | EvidenceBackupSuccess
+  | EvidenceBackupFailure;
+
+export interface EvidenceRestoreInput {
+  backupDir: string;
+  dataDir: string;
+}
+
+export interface EvidenceRestoreSuccess {
+  status: 'ok';
+  objectCount: number;
+  receiptCount: number;
+  objectsWritten: number;
+  objectsAlreadyPresent: number;
+  receiptsWritten: number;
+  receiptsAlreadyPresent: number;
+}
+
+export type EvidenceRestoreResult =
+  | EvidenceRestoreSuccess
+  | EvidenceBackupFailure;
+
+export interface EvidenceRecoverInput {
+  dataDir: string;
+  scopeId: string;
+  contentHash: string;
+  outputPath: string;
+}
+
+export interface EvidenceRecoverSuccess {
+  status: 'ok';
+  contentHash: string;
+  bytes: number;
+  observationCount: number;
+}
+
+export type EvidenceRecoverResult =
+  | EvidenceRecoverSuccess
+  | EvidenceBackupFailure;
+
+export type EvidenceBackupCommand =
+  | ({ op: 'backup' } & EvidenceBackupInput)
+  | ({ op: 'restore' } & EvidenceRestoreInput)
+  | ({ op: 'recover' } & EvidenceRecoverInput);
+
+export type EvidenceBackupCommandResult =
+  | EvidenceBackupResult
+  | EvidenceRestoreResult
+  | EvidenceRecoverResult;
+
+/** Portable backup scope row. Live source paths are omitted. */
+export interface PortableEvidenceScope {
+  id: string;
+  kind: 'file' | 'directory';
+  stopped: boolean;
+  forgotten: boolean;
+}
+
+export interface PortableEvidenceObjectRef {
+  contentHash: string;
+  bytes: number;
+}
+
+export interface PortableEvidenceReceiptRef {
+  observationId: string;
+  scopeId: string;
+  contentHash: string;
+  bytes: number;
+  sha256: string;
+}
+
+/**
+ * Backup bundle manifest. Counts and hashes only. Receipt bodies
+ * stay in `receipts/`; object bytes stay in `objects/sha256/`.
+ */
+export interface PortableEvidenceManifest {
+  version: 1;
+  kind: 'chronicle-portable-evidence-backup';
+  createdAt: string;
+  selection: {
+    scopeIds: string[];
+    contentHashes: string[] | null;
+  };
+  scopes: PortableEvidenceScope[];
+  objects: PortableEvidenceObjectRef[];
+  receipts: PortableEvidenceReceiptRef[];
+}

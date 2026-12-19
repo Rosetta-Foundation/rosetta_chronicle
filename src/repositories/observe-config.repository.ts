@@ -1,4 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+  writeSync,
+} from 'fs';
 import { join } from 'path';
 import { injectable } from 'inversify';
 import { ObserveConfig, ObserveScope } from '../types';
@@ -7,6 +18,9 @@ import { isRecord } from '../utils/chatgpt-export.utils';
 export type ObserveConfigReadResolved =
   | { ok: true; config: ObserveConfig }
   | { ok: false; reason: 'missing' | 'unreadable' | 'invalid-shape' };
+
+export type ObserveConfigExclusiveWrite =
+  { ok: true } | { ok: false; reason: 'exists' | 'symlink' | 'unwritable' };
 
 /**
  * Reads and writes the V1 observe config beside the private vault.
@@ -23,6 +37,14 @@ export interface IObserveConfigRepository {
    */
   readResolved(dataDir: string): Promise<ObserveConfigReadResolved>;
   write(dataDir: string, config: ObserveConfig): Promise<void>;
+  /**
+   * Create config.json only when it is absent. Never overwrites,
+   * never follows a symlink, and never merges into an existing file.
+   */
+  writeExclusive(
+    dataDir: string,
+    config: ObserveConfig,
+  ): Promise<ObserveConfigExclusiveWrite>;
 }
 
 const isScope = (value: unknown): value is ObserveScope => {
@@ -71,7 +93,15 @@ export class ObserveConfigRepository implements IObserveConfigRepository {
   /** @inheritDoc */
   async readResolved(dataDir: string): Promise<ObserveConfigReadResolved> {
     const p = this.pathFor(dataDir);
-    if (!existsSync(p)) return { ok: false, reason: 'missing' };
+    let st;
+    try {
+      st = lstatSync(p);
+    } catch {
+      return { ok: false, reason: 'missing' };
+    }
+    if (st.isSymbolicLink() || !st.isFile()) {
+      return { ok: false, reason: 'unreadable' };
+    }
     try {
       const parsed: unknown = JSON.parse(readFileSync(p, 'utf8'));
       if (!isObserveConfigShape(parsed)) {
@@ -91,5 +121,59 @@ export class ObserveConfigRepository implements IObserveConfigRepository {
       JSON.stringify(config, null, 2) + '\n',
       { mode: 0o600 },
     );
+  }
+
+  /** @inheritDoc */
+  async writeExclusive(
+    dataDir: string,
+    config: ObserveConfig,
+  ): Promise<ObserveConfigExclusiveWrite> {
+    const dest = this.pathFor(dataDir);
+    try {
+      const dirSt = lstatSync(dataDir);
+      if (dirSt.isSymbolicLink() || !dirSt.isDirectory()) {
+        return { ok: false, reason: 'unwritable' };
+      }
+    } catch {
+      return { ok: false, reason: 'unwritable' };
+    }
+    try {
+      const st = lstatSync(dest);
+      if (st.isSymbolicLink()) return { ok: false, reason: 'symlink' };
+      return { ok: false, reason: 'exists' };
+    } catch {
+      // absent is the exclusive-create path
+    }
+    const bytes = Buffer.from(`${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    const flags =
+      constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      (constants.O_NOFOLLOW ?? 0);
+    let fd: number | undefined;
+    try {
+      fd = openSync(dest, flags, 0o600);
+      let offset = 0;
+      while (offset < bytes.length) {
+        offset += writeSync(fd, bytes, offset, bytes.length - offset);
+      }
+      fsyncSync(fd);
+      return { ok: true };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST' || code === 'ELOOP') {
+        try {
+          if (lstatSync(dest).isSymbolicLink()) {
+            return { ok: false, reason: 'symlink' };
+          }
+        } catch {
+          return { ok: false, reason: 'unwritable' };
+        }
+        return { ok: false, reason: 'exists' };
+      }
+      return { ok: false, reason: 'unwritable' };
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
   }
 }

@@ -54,6 +54,9 @@ describe('chronicle CLI', () => {
     expect(result.stdout).toContain('chronicle search');
     expect(result.stdout).toContain('chronicle search-cite');
     expect(result.stdout).toContain('chronicle context-packet');
+    expect(result.stdout).toContain('chronicle backup');
+    expect(result.stdout).toContain('chronicle restore');
+    expect(result.stdout).toContain('chronicle recover-evidence');
     expect(result.stdout).toContain('--request');
     expect(result.stdout).toContain('--role');
     expect(result.stdout).toContain('--match');
