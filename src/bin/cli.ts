@@ -15,6 +15,7 @@ import {
   getChatGptConversationLocateHandler,
   getObserveHandler,
   getSearchHandler,
+  getSearchCiteHandler,
   getContextPacketHandler,
   buildContainer,
 } from '../index';
@@ -82,6 +83,7 @@ import { CHRONICLE_TOKENS } from '../tokens';
  *   chronicle vault-status / vault-resolve
  *   chronicle search   Lexical scan of vaulted ChatGPT shards and
  *                      primary Cursor session transcripts.
+ *   chronicle search-cite  Reopen one vaulted Cursor search citation.
  *   chronicle context-packet   Bounded read-only evidence packet.
  *   chronicle version   Print the engine CLI version.
  *
@@ -120,6 +122,7 @@ Usage:
   chronicle vault-status [--data-dir <dir>]
   chronicle vault-resolve [--data-dir <dir>] --hash <hex> --output <file>
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
+  chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
   chronicle context-packet --request <file>
   chronicle version
   chronicle queue [show] [--repo <path>]
@@ -210,6 +213,19 @@ Commands:
                       hits (user or assistant). --match raw is the
                       default; normalized is a second inspectable rewrite.
                       Malformed Cursor JSONL is reported on scanComplete.
+  search-cite         Reopen one previously returned Cursor search hit
+                      from the vaulted transcript object. Requires
+                      explicit --data-dir, --scope, --conversation-id,
+                      --hash, --line, and --block. Does not inherit the
+                      live default data-dir. Does not search, does not
+                      select the latest snapshot, and does not read the
+                      original live file. Returns indexable text only.
+                      Forgotten scopes withhold. Rechecks eligibility
+                      before emitting text. --line is 1-based; --block
+                      is zero-based. --neighbors adds the previous/next
+                      indexable block in the same object. Success
+                      reports malformedLineCount, partialFinalLine, and
+                      scanComplete.
   context-packet      Read-only bounded evidence packet over vaulted
                       ChatGPT shards and primary Cursor transcripts.
                       Requires --request JSON with explicit dataDir and
@@ -271,11 +287,18 @@ Options:
   --data-dir <dir>    Private observe vault + receipts. Defaults to
                       $CHRONICLE_DATA_DIR or
                       ~/.local/share/rosetta/chronicle/default.
-  --scope <id>        Allowlist scope id for observe commands.
+                      search-cite requires an explicit --data-dir.
+  --scope <id>        Allowlist scope id. Required for search-cite.
   --path <file-or-dir>
                       Source to allowlist (observe-init). Directory walks
                       that tree only; escaping symlinks are skipped.
-  --hash <hex>        Vault object content hash (vault-resolve).
+  --hash <hex>        Vault object content hash (vault-resolve,
+                      search-cite).
+  --line <n>          1-based Cursor JSONL line (search-cite).
+  --block <n>         Zero-based content-block index on that line
+                      (search-cite).
+  --neighbors         Include previous/next indexable Cursor blocks
+                      from the same vault object (search-cite).
   --limit <n>         Max search hits (default 20).
   --snippet-chars <n> Max characters per search snippet (default 240).
   --role <role>       Search hit filter: user or assistant. Not a
@@ -301,7 +324,8 @@ Options:
   --with <id>         Second execution id to compare.
   --conversation-id <id>
                       Vendor conversation id. Required for
-                      chatgpt-conversation-locate. Optional on
+                      chatgpt-conversation-locate and search-cite
+                      (Cursor session id). Optional on
                       interpret-source.
   --node-id <id>      Optional source-graph node id (repeatable).
   --type <kind>       Derived transformation type (human-note, reflection,
@@ -432,6 +456,9 @@ interface ParsedArgs {
   limit?: number;
   snippetChars?: number;
   requestFile?: string;
+  line?: number;
+  block?: number;
+  neighbors: boolean;
 }
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -443,6 +470,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     nodeIds: [],
     once: false,
     showConversationIds: false,
+    neighbors: false,
   };
 
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
@@ -676,6 +704,15 @@ function parseArgs(argv: string[]): ParsedArgs {
         break;
       case '--hash':
         result.contentHash = args[++i];
+        break;
+      case '--line':
+        result.line = Number(args[++i]);
+        break;
+      case '--block':
+        result.block = Number(args[++i]);
+        break;
+      case '--neighbors':
+        result.neighbors = true;
         break;
       case '--limit':
         result.limit = Number(args[++i]);
@@ -1637,6 +1674,28 @@ async function runSearch(args: ParsedArgs): Promise<void> {
   if (result.status !== 'ok') process.exit(1);
 }
 
+async function runSearchCite(args: ParsedArgs): Promise<void> {
+  if (!args.dataDir) die('search-cite requires --data-dir <dir>');
+  if (!args.scopeId) die('search-cite requires --scope <id>');
+  if (!args.conversationId) {
+    die('search-cite requires --conversation-id <id>');
+  }
+  if (!args.contentHash) die('search-cite requires --hash <hex>');
+  if (args.line === undefined) die('search-cite requires --line <n>');
+  if (args.block === undefined) die('search-cite requires --block <n>');
+  const result = await getSearchCiteHandler().handle({
+    dataDir: args.dataDir,
+    scopeId: args.scopeId,
+    conversationId: args.conversationId,
+    contentHash: args.contentHash,
+    line: args.line,
+    block: args.block,
+    ...(args.neighbors ? { neighbors: true } : {}),
+  });
+  console.log(JSON.stringify(result, null, 2));
+  if (result.status !== 'ok') process.exit(1);
+}
+
 async function runContextPacket(args: ParsedArgs): Promise<void> {
   if (!args.requestFile) {
     die('context-packet requires --request <file>');
@@ -1727,6 +1786,9 @@ async function main(): Promise<void> {
       break;
     case 'search':
       await runSearch(args);
+      break;
+    case 'search-cite':
+      await runSearchCite(args);
       break;
     case 'context-packet':
       await runContextPacket(args);

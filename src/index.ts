@@ -172,6 +172,11 @@ import { IObserveHandler, ObserveHandler } from './observe.handler';
 import { ISearchService, SearchService } from './services/search.service';
 import { ISearchHandler, SearchHandler } from './search.handler';
 import {
+  ISearchCiteService,
+  SearchCiteService,
+} from './services/search-cite.service';
+import { ISearchCiteHandler, SearchCiteHandler } from './search-cite.handler';
+import {
   IContextPacketService,
   ContextPacketService,
 } from './services/context-packet.service';
@@ -312,6 +317,9 @@ export const buildContainer = (): Container => {
     .bind<ISearchService>(CHRONICLE_TOKENS.SearchService)
     .to(SearchService);
   container
+    .bind<ISearchCiteService>(CHRONICLE_TOKENS.SearchCiteService)
+    .to(SearchCiteService);
+  container
     .bind<IContextPacketService>(CHRONICLE_TOKENS.ContextPacketService)
     .to(ContextPacketService);
 
@@ -361,6 +369,9 @@ export const buildContainer = (): Container => {
   container
     .bind<ISearchHandler>(CHRONICLE_TOKENS.SearchHandler)
     .to(SearchHandler);
+  container
+    .bind<ISearchCiteHandler>(CHRONICLE_TOKENS.SearchCiteHandler)
+    .to(SearchCiteHandler);
   container
     .bind<IContextPacketHandler>(CHRONICLE_TOKENS.ContextPacketHandler)
     .to(ContextPacketHandler);
@@ -456,6 +467,13 @@ export const getObserveHandler = (): IObserveHandler => {
 /** Resolve the lexical conversation-search handler from a fresh container. */
 export const getSearchHandler = (): ISearchHandler => {
   return buildContainer().get<ISearchHandler>(CHRONICLE_TOKENS.SearchHandler);
+};
+
+/** Resolve the Cursor search-citation reopen handler from a fresh container. */
+export const getSearchCiteHandler = (): ISearchCiteHandler => {
+  return buildContainer().get<ISearchCiteHandler>(
+    CHRONICLE_TOKENS.SearchCiteHandler,
+  );
 };
 
 /** Resolve the context-packet handler from a fresh container. */

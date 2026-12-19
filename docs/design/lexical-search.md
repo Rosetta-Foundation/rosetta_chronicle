@@ -111,6 +111,11 @@ A stricter cross-conversation handoff lives in
 [`context-packet.md`](context-packet.md). Search remains the hit-list
 specimen; the packet does not change raw/normalized search behavior.
 
+Reopening one previously returned Cursor hit after the latest
+session snapshot changed lives in
+[`cursor-search-cite.md`](cursor-search-cite.md). That path does
+not change latest-snapshot search selection.
+
 ## CLI
 
 ```text

@@ -24,6 +24,7 @@ export const CHRONICLE_TOKENS = {
   ),
   ObserveHandler: Symbol.for('ObserveHandler'),
   SearchHandler: Symbol.for('SearchHandler'),
+  SearchCiteHandler: Symbol.for('SearchCiteHandler'),
   ContextPacketHandler: Symbol.for('ContextPacketHandler'),
 
   // Services
@@ -42,6 +43,7 @@ export const CHRONICLE_TOKENS = {
   ),
   ObserveService: Symbol.for('ObserveService'),
   SearchService: Symbol.for('SearchService'),
+  SearchCiteService: Symbol.for('SearchCiteService'),
   ContextPacketService: Symbol.for('ContextPacketService'),
 
   // Repositories (one per source)

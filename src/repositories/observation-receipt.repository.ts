@@ -69,12 +69,13 @@ export class ObservationReceiptRepository implements IObservationReceiptReposito
     return join(dataDir, 'receipts');
   }
 
-  /** @inheritDoc */
+  /** Create only: a duplicate observation ID must never replace prior provenance. */
   async append(dataDir: string, receipt: ObservationReceipt): Promise<void> {
     const dir = this.dir(dataDir);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = join(dir, `${receipt.observationId}.json`);
     writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n', {
+      flag: 'wx',
       mode: 0o600,
     });
   }
