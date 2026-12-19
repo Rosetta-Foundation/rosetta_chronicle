@@ -175,6 +175,21 @@ a new matcher.
 (whitespace + `*`/`_`), not a silent change to raw. `contentHash` is
 the vault object. See `docs/design/lexical-search.md`.
 
+Cursor search-cite is a twelfth handler:
+`SearchCiteHandler` → `SearchCiteService` → the same config,
+receipt, and vault repositories. It reopens one previously returned
+Cursor hit from `scopeId`, session id, `contentHash`, and
+line/block. It matches the receipt for that exact primary
+transcript object, verifies vault bytes, and returns the same
+indexable text search would show. Receipts are taken from
+validated inventory. Config eligibility is rechecked before
+evidence is emitted. Success reports Cursor JSONL coverage
+fields. It does not search, select the latest snapshot, read the
+original live file, or inherit the live default data-dir.
+Forgotten scopes withhold. Optional neighbors stay inside the
+same vault object. `--block` is zero-based. See
+`docs/design/cursor-search-cite.md`.
+
 Context packet is an eleventh handler:
 `ContextPacketHandler` → `ContextPacketService` → the same config,
 receipt, and vault repositories (diagnostic/verified methods). It

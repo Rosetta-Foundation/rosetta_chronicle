@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -168,7 +169,9 @@ export class ObserveService implements IObserveService {
       bytes,
     );
     const receipt: ObservationReceipt = {
-      observationId: `obs-${contentHash.slice(0, 12)}-${Date.now()}-${index}`,
+      // Two scopes can observe identical bytes at the same index and instant.
+      // Deduplicate the object, never the receipts that authorize its use.
+      observationId: `obs-${contentHash.slice(0, 12)}-${Date.now()}-${index}-${randomUUID()}`,
       scopeId,
       sourceKind: 'file',
       sourcePath: filePath,

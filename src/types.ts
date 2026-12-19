@@ -1588,3 +1588,61 @@ export interface ContextPacket {
   audit: ContextPacketAudit;
   error?: string;
 }
+
+/**
+ * Reopen one previously returned Cursor search hit from vaulted
+ * bytes. Coordinates match `LexicalSearchHit` fields. Not a search
+ * and not a raw vault dump.
+ */
+export type SearchCiteStatus =
+  | 'ok'
+  | 'invalid'
+  | 'not-found'
+  | 'no-config'
+  | 'withheld'
+  | 'integrity'
+  | 'stale-scope';
+
+export interface SearchCiteInput {
+  dataDir: string;
+  scopeId: string;
+  /** Cursor session id. Same value as search hit `conversationId`. */
+  conversationId: string;
+  contentHash: string;
+  line: number;
+  block: number;
+  /** When true, attach previous/next indexable blocks in the same object. */
+  neighbors?: boolean;
+}
+
+export interface SearchCiteNeighbor {
+  line: number;
+  block: number;
+  nodeId: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface SearchCiteResult {
+  status: SearchCiteStatus;
+  error?: string;
+  scopeId?: string;
+  conversationId?: string;
+  contentHash?: string;
+  line?: number;
+  block?: number;
+  nodeId?: string;
+  role?: 'user' | 'assistant';
+  /** Indexable conversational text after wrapper filtering. */
+  text?: string;
+  neighbors?: {
+    previous?: SearchCiteNeighbor;
+    next?: SearchCiteNeighbor;
+  };
+  /** Cursor JSONL lines that failed to parse. Present on success. */
+  malformedLineCount?: number;
+  /** True when the vaulted transcript ended with an incomplete JSON line. */
+  partialFinalLine?: boolean;
+  /** False when Cursor JSONL coverage has a malformed or partial hole. */
+  scanComplete?: boolean;
+}

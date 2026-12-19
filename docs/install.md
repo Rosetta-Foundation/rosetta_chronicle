@@ -34,6 +34,8 @@ Rebuild after pulling CLI changes (`./scripts/install.sh` or
 `--once` is a single pass. Data-dir defaults as below.
 `chronicle search <query>` lexically scans vaulted ChatGPT
 conversation shards in that data-dir (read-only; no index).
+`chronicle search-cite` reopens one Cursor hit and requires an
+explicit `--data-dir`; it does not use this default.
 
 Observe and vault commands use, in order:
 

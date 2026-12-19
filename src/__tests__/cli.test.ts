@@ -52,6 +52,7 @@ describe('chronicle CLI', () => {
     expect(result.stdout).toContain('chatgpt-conversation-view');
     expect(result.stdout).toContain('chatgpt-conversation-locate');
     expect(result.stdout).toContain('chronicle search');
+    expect(result.stdout).toContain('chronicle search-cite');
     expect(result.stdout).toContain('chronicle context-packet');
     expect(result.stdout).toContain('--request');
     expect(result.stdout).toContain('--role');
@@ -564,6 +565,139 @@ describe('chronicle CLI', () => {
       expect(packetBody.status).toBe('ok');
       expect(packetBody.sourceTimeSemantics).toBe('absent');
       expect(packetBody.evidence[0]?.ref.nodeId).toBe('L1:B0');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('search-cite reopens a synthetic Cursor hit from explicit coordinates', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cli-search-cite-'));
+    const sessionId = 'sess-cli-cite';
+    const source = join(dataDir, 'src', 'agent-transcripts', sessionId);
+    mkdirSync(source, { recursive: true });
+    writeFileSync(
+      join(source, `${sessionId}.jsonl`),
+      `${JSON.stringify({
+        role: 'user',
+        message: {
+          content: [
+            {
+              type: 'text',
+              text: '<user_query>CLI_CITE_TOKEN</user_query>',
+            },
+          ],
+        },
+      })}\n`,
+    );
+    try {
+      expect(
+        spawnSync(
+          process.execPath,
+          [
+            CLI,
+            'observe-init',
+            '--data-dir',
+            dataDir,
+            '--scope',
+            'cursor-cite',
+            '--path',
+            join(dataDir, 'src'),
+          ],
+          { encoding: 'utf-8' },
+        ).status,
+      ).toBe(0);
+      expect(
+        spawnSync(
+          process.execPath,
+          [CLI, 'observe', '--data-dir', dataDir, '--scope', 'cursor-cite'],
+          { encoding: 'utf-8' },
+        ).status,
+      ).toBe(0);
+      const found = spawnSync(
+        process.execPath,
+        [
+          CLI,
+          'search',
+          'CLI_CITE_TOKEN',
+          '--data-dir',
+          dataDir,
+          '--scope',
+          'cursor-cite',
+        ],
+        { encoding: 'utf-8' },
+      );
+      expect(found.status).toBe(0);
+      const hit = (
+        JSON.parse(found.stdout) as {
+          hits: {
+            conversationId: string;
+            contentHash: string;
+            line: number;
+            block: number;
+          }[];
+        }
+      ).hits[0];
+      expect(hit).toBeDefined();
+      const cited = spawnSync(
+        process.execPath,
+        [
+          CLI,
+          'search-cite',
+          '--data-dir',
+          dataDir,
+          '--scope',
+          'cursor-cite',
+          '--conversation-id',
+          hit?.conversationId ?? '',
+          '--hash',
+          hit?.contentHash ?? '',
+          '--line',
+          String(hit?.line ?? ''),
+          '--block',
+          String(hit?.block ?? ''),
+        ],
+        { encoding: 'utf-8' },
+      );
+      expect(cited.status).toBe(0);
+      const body = JSON.parse(cited.stdout) as {
+        status: string;
+        text: string;
+        conversationId: string;
+      };
+      expect(body.status).toBe('ok');
+      expect(body.conversationId).toBe(sessionId);
+      expect(body.text).toBe('CLI_CITE_TOKEN');
+      expect(
+        (
+          JSON.parse(cited.stdout) as {
+            scanComplete?: boolean;
+            malformedLineCount?: number;
+          }
+        ).scanComplete,
+      ).toBe(true);
+      const noDir = spawnSync(
+        process.execPath,
+        [
+          CLI,
+          'search-cite',
+          '--scope',
+          'cursor-cite',
+          '--conversation-id',
+          sessionId,
+          '--hash',
+          hit?.contentHash ?? '',
+          '--line',
+          '1',
+          '--block',
+          '0',
+        ],
+        {
+          encoding: 'utf-8',
+          env: { ...process.env, CHRONICLE_DATA_DIR: dataDir },
+        },
+      );
+      expect(noDir.status).toBe(1);
+      expect(noDir.stderr).toContain('--data-dir');
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

@@ -46,6 +46,25 @@ describe('diagnostic receipts', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('rejects duplicate receipt IDs without replacing the original scope', async () => {
+    const receipt = {
+      observationId: 'obs-shared',
+      scopeId: 'first',
+      sourceKind: 'file',
+      sourcePath: 'conversations-000.json',
+      capturedAt: '2026-01-01T00:00:00.000Z',
+      contentHash: 'a'.repeat(64),
+      bytes: 1,
+      clockClass: 'meta',
+      duplicate: false,
+    } as const;
+    await repo.append(dir, receipt);
+    await expect(
+      repo.append(dir, { ...receipt, scopeId: 'second' }),
+    ).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await repo.list(dir)).toEqual([receipt]);
+  });
+
   it('counts malformed JSON that list() would skip', async () => {
     const receipts = join(dir, 'receipts');
     const { mkdirSync } = await import('fs');

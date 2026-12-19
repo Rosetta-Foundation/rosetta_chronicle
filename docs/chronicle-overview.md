@@ -78,10 +78,13 @@ and should eventually support multiple downstream consumers:
 **Chronicle is the source of truth. Everything else consumes Chronicle.**
 
 V1 access over already-authorized vault evidence includes
-`chronicle search` (hit list) and `chronicle context-packet` (bounded
-packet with explicit limitations). Both can read ChatGPT conversation
-shards and primary Cursor session transcripts already in the vault.
-Neither resolves identity or extends frozen `Activity`.
+`chronicle search` (hit list), `chronicle search-cite` (reopen one
+Cursor hit from vaulted hash and line/block), and
+`chronicle context-packet` (bounded packet with explicit
+limitations). Search and context-packet can read ChatGPT
+conversation shards and primary Cursor session transcripts already
+in the vault. Search-cite reopens Cursor citations only. None of
+these resolve identity or extend frozen `Activity`.
 
 ## Future repositories
 
