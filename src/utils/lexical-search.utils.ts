@@ -6,6 +6,7 @@ import {
   mappingOf,
 } from './source-content.utils';
 import { isRecord } from './chatgpt-export.utils';
+import { isCursorPrimaryTranscriptPath } from './cursor-jsonl-search.utils';
 
 export const CONVERSATION_SHARD_NAME = /^conversations-\d{3}\.json$/;
 
@@ -13,25 +14,29 @@ export const DEFAULT_SEARCH_LIMIT = 20;
 export const DEFAULT_SNIPPET_CHARS = 240;
 
 /**
- * Conversation shards Chronicle will scan. Cursor JSONL and other
- * allowlisted files are ignored — this specimen is ChatGPT mapping
- * text only.
+ * Conversation shards Chronicle will scan as ChatGPT mapping text.
  */
 export const isConversationShardPath = (sourcePath: string): boolean =>
   CONVERSATION_SHARD_NAME.test(basename(sourcePath));
 
 /**
- * One vault object per content hash. Later receipts for the same
- * bytes do not change identity.
+ * Vault objects `chronicle search` and `chronicle context-packet` may
+ * scan: ChatGPT conversation shards, or a primary Cursor transcript
+ * identified by native session layout. Arbitrary JSONL is excluded.
  */
-export const uniqueShardReceipts = (
+export const isSearchableVaultPath = (sourcePath: string): boolean =>
+  isConversationShardPath(sourcePath) ||
+  isCursorPrimaryTranscriptPath(sourcePath);
+
+const uniqueReceiptsMatching = (
   receipts: ObservationReceipt[],
   allowedScopeIds: Set<string>,
+  accept: (sourcePath: string) => boolean,
 ): ObservationReceipt[] => {
   const byHash = new Map<string, ObservationReceipt>();
   for (const receipt of receipts) {
     if (!allowedScopeIds.has(receipt.scopeId)) continue;
-    if (!isConversationShardPath(receipt.sourcePath)) continue;
+    if (!accept(receipt.sourcePath)) continue;
     const prev = byHash.get(receipt.contentHash);
     if (!prev || receipt.capturedAt > prev.capturedAt) {
       byHash.set(receipt.contentHash, receipt);
@@ -39,6 +44,27 @@ export const uniqueShardReceipts = (
   }
   return [...byHash.values()];
 };
+
+/**
+ * One vault object per content hash. Later receipts for the same
+ * bytes do not change identity. ChatGPT shards only.
+ */
+export const uniqueShardReceipts = (
+  receipts: ObservationReceipt[],
+  allowedScopeIds: Set<string>,
+): ObservationReceipt[] =>
+  uniqueReceiptsMatching(receipts, allowedScopeIds, isConversationShardPath);
+
+/**
+ * One searchable vault object per content hash, including primary
+ * Cursor transcripts. Later receipts for the same bytes do not
+ * change identity.
+ */
+export const uniqueSearchableReceipts = (
+  receipts: ObservationReceipt[],
+  allowedScopeIds: Set<string>,
+): ObservationReceipt[] =>
+  uniqueReceiptsMatching(receipts, allowedScopeIds, isSearchableVaultPath);
 
 const collapseWs = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -88,6 +114,8 @@ export interface ShardNode {
   role?: string;
   eventTime?: string;
   text: string;
+  line?: number;
+  block?: number;
 }
 
 const eventTimeOf = (node: unknown): string | undefined => {

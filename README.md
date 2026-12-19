@@ -68,8 +68,9 @@ the read-only current-understanding view, the read-only
 ChatGPT conversation-level view and locate-by-id commands,
 `chronicle start` (the V1 turn-on alias for `watch`), and
 `chronicle search` (read-only lexical scan of vaulted ChatGPT
-shards; no index), and `chronicle context-packet` (bounded
-read-only evidence packet; no identity resolution; see
+shards and primary Cursor session transcripts; no index), and
+`chronicle context-packet` (bounded read-only evidence packet; no
+identity resolution; see
 [`docs/design/context-packet.md`](docs/design/context-packet.md))
 are documented under [`docs/design/`](docs/design/).
 The memory-publication invariant for machine output lives in

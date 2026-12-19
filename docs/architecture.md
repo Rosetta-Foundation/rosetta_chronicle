@@ -162,21 +162,26 @@ is the V1 turn-on alias for `watch`. See
 Lexical conversation search is a tenth handler:
 `SearchHandler` → `SearchService` → observe config + receipts + vault.
 It is a read-only scan-per-query over vaulted `conversations-NNN.json`
-bytes. It does not persist an index, invoke a model, or search
-forgotten scopes. Branch policy is every mapping node with text.
-`--role` filters hits; it is not a new matcher. `--match normalized`
-is a second inspectable lexical mode (whitespace + `*`/`_`), not a
-silent change to raw. `contentHash` is the shard object. See
-`docs/design/lexical-search.md`.
+bytes and primary Cursor transcripts identified by native layout
+`agent-transcripts/<session-id>/<session-id>.jsonl`. It does not
+persist an index, invoke a model, search forgotten scopes, or scan
+arbitrary JSONL or subagent logs. ChatGPT branch policy is every
+mapping node with text. Cursor hits terminate at content hash plus
+JSONL line/block. `--role` filters hits; it is not a new matcher.
+`--match normalized` is a second inspectable lexical mode
+(whitespace + `*`/`_`), not a silent change to raw. `contentHash` is
+the vault object. See `docs/design/lexical-search.md`.
 
 Context packet is an eleventh handler:
 `ContextPacketHandler` → `ContextPacketService` → the same config,
 receipt, and vault repositories (diagnostic/verified methods). It
-assembles one bounded JSON evidence packet from explicit selectors.
-It does not call `SearchService`, persist a packet, resolve identity,
-or inherit the live default data-dir. Derived/evaluation attachment
-is deferred until a verified vault-to-graph membership exists. See
-`docs/design/context-packet.md`.
+assembles one bounded JSON evidence packet from explicit selectors
+over the same ChatGPT shards and primary Cursor transcripts. Cursor
+neighbors stay inside one transcript object. It does not call
+`SearchService`, persist a packet, resolve identity, invent Cursor
+timestamps, or inherit the live default data-dir. Derived/evaluation
+attachment is deferred until a verified vault-to-graph membership
+exists. See `docs/design/context-packet.md`.
 
 ### Dependency direction
 

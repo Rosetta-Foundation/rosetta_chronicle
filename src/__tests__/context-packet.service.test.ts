@@ -733,4 +733,98 @@ describe('ContextPacketService', () => {
     expect(packet.evidence).toEqual([]);
     expect(packet.error).toBe('cancelled');
   });
+
+  const observeCursor = async (
+    scopeId: string,
+    sessionId: string,
+    lines: string[],
+  ): Promise<void> => {
+    const dir = join(dataDir, scopeId, 'agent-transcripts', sessionId);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${sessionId}.jsonl`), `${lines.join('\n')}\n`);
+    await observe.handle({
+      op: 'init',
+      dataDir,
+      scopeId,
+      filePath: join(dataDir, scopeId),
+    });
+    await observe.handle({ op: 'observe', dataDir, scopeId });
+  };
+
+  const cursorUser = (text: string): string =>
+    JSON.stringify({
+      role: 'user',
+      message: {
+        content: [
+          {
+            type: 'text',
+            text: `<user_query>${text}</user_query>`,
+          },
+        ],
+      },
+    });
+
+  const cursorAssistant = (text: string): string =>
+    JSON.stringify({
+      role: 'assistant',
+      message: { content: [{ type: 'text', text }] },
+    });
+
+  it('builds a Cursor packet with undated line/block refs and in-file neighbors', async () => {
+    await observeCursor('cursor-pkt', 'sess-pkt', [
+      cursorUser('System alpha uses a ledger.'),
+      cursorAssistant('System beta uses a ledger too.'),
+    ]);
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-pkt'],
+      selectors: ['System alpha'],
+      now: '2026-12-19T00:00:00.000Z',
+    });
+    expect(packet.status).toBe('ok');
+    expect(packet.sourceTimeSemantics).toBe('absent');
+    const match = packet.evidence.find((item) =>
+      item.reasons.includes('literal-match'),
+    );
+    expect(match?.ref.conversationId).toBe('sess-pkt');
+    expect(match?.ref.nodeId).toBe('L1:B0');
+    expect(match?.eventTime).toBeNull();
+    expect(match?.eventTimeStatus).toBe('unknown');
+    expect(match?.branch).toBe('unknown');
+    const neighbor = packet.evidence.find((item) =>
+      item.reasons.includes('structural-neighbor'),
+    );
+    expect(neighbor?.excerpt).toContain('System beta');
+    expect(neighbor?.ref.conversationId).toBe('sess-pkt');
+    expect(
+      packet.limitations.some(
+        (item) => item.code === 'cursor-event-time-absent',
+      ),
+    ).toBe(true);
+  });
+
+  it('does not attach neighbors across Cursor sessions or ChatGPT shards', async () => {
+    await observeCursor('cursor-a', 'sess-a', [
+      cursorUser('CROSS_A_TOKEN'),
+      cursorAssistant('neighbor-a'),
+    ]);
+    await observeCursor('cursor-b', 'sess-b', [
+      cursorUser('other session'),
+      cursorAssistant('CROSS_B_NEIGHBOR'),
+    ]);
+    const packet = await packets.assemble({
+      dataDir,
+      scopes: ['cursor-a', 'cursor-b'],
+      selectors: ['CROSS_A_TOKEN'],
+    });
+    const neighborTexts = packet.evidence
+      .filter((item) => item.reasons.includes('structural-neighbor'))
+      .map((item) => item.excerpt);
+    expect(neighborTexts.some((text) => text.includes('neighbor-a'))).toBe(
+      true,
+    );
+    expect(
+      neighborTexts.some((text) => text.includes('CROSS_B_NEIGHBOR')),
+    ).toBe(false);
+  });
 });

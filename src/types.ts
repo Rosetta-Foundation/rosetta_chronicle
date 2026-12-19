@@ -1355,8 +1355,9 @@ export interface ObserveVaultStatus {
 }
 
 /**
- * Lexical conversation-body search over vaulted ChatGPT shards.
- * Scan-per-query. Not an index. Not interpret-source.
+ * Lexical conversation-body search over vaulted ChatGPT shards and
+ * primary Cursor session transcripts. Scan-per-query. Not an index.
+ * Not interpret-source.
  */
 export type LexicalSearchStatus =
   | 'ok'
@@ -1364,8 +1365,15 @@ export type LexicalSearchStatus =
   | 'not-found'
   | 'no-config';
 
-/** How mapping branches are treated. V1 searches every node with text. */
-export type LexicalSearchBranchPolicy = 'all-mapping-nodes';
+/**
+ * How source structure is treated. ChatGPT searches every mapping
+ * node. Cursor JSONL searches indexable line/block text. Mixed scans
+ * report both policies without inventing a vendor graph.
+ */
+export type LexicalSearchBranchPolicy =
+  | 'all-mapping-nodes'
+  | 'cursor-jsonl-lines'
+  | 'mixed-sources';
 
 /** Vendor author role filter. Other roles are not a V1 CLI surface. */
 export type LexicalSearchRole = 'user' | 'assistant';
@@ -1394,6 +1402,10 @@ export interface LexicalSearchHit {
   eventTime?: string;
   contentHash: string;
   snippet: string;
+  /** 1-based JSONL line. Present for Cursor transcript hits. */
+  line?: number;
+  /** Content-block index on that line. Present for Cursor hits. */
+  block?: number;
 }
 
 export interface LexicalSearchResult {
@@ -1554,7 +1566,7 @@ export interface ContextPacket {
   policy: { id: string; version: string };
   status: ContextPacketStatus;
   generatedAt: string;
-  sourceTimeSemantics: 'vendor-create-time';
+  sourceTimeSemantics: 'vendor-create-time' | 'absent' | 'mixed';
   identityResolution: 'not-performed';
   conceptOrigin: 'not-established';
   scopes: string[];

@@ -5,7 +5,7 @@
 **Plan:** [`shared-living-context-plan.md`](shared-living-context-plan.md)
 
 ```text
-VAULT OBJECTS          conversation-NNN.json bytes (content-addressed)
+VAULT OBJECTS          conversations-NNN.json or primary Cursor JSONL
         ↓
 RECEIPTS + SCOPES      explicit allowlist, not forgotten
         ↓
@@ -47,6 +47,14 @@ message endorses quoted assistant text.
   vendor conversation/node ids remain distinct.
 - Adjacent parent/child nodes may be attached as
   `structural-neighbor`. Adjacency is not causation or endorsement.
+- Cursor packets use the same native JSONL identification as search.
+  `conversationId` is the session id. `nodeId` is `L<line>:B<block>`.
+  Neighbors are the previous/next indexable block in that same
+  transcript object. They never cross sessions, hashes, or ChatGPT
+  shards. Cursor nodes are undated (`eventTimeStatus: unknown`).
+  Packet `sourceTimeSemantics` is `vendor-create-time` for ChatGPT-only
+  scans, `absent` for Cursor-only scans, and `mixed` when both were
+  scanned.
 - Mandatory cautions always present: `identityResolution:
   not-performed`, `conceptOrigin: not-established`, expression is not
   endorsement.
@@ -89,7 +97,8 @@ after `forget-scope`.
 FTS, embeddings, automatic selectors, paraphrase recall, persistent
 entity registry, model consumer, live-corpus default, derived
 attachment without a proven graph-to-vault association, atomic
-read/forget locking.
+read/forget locking, SQLite, a Cursor vendor graph, and scanning
+subagent logs or arbitrary JSONL.
 
 Compatibility: [`lexical-search.md`](lexical-search.md) remains the
 scan-per-query hit list. This command is a second, stricter packet

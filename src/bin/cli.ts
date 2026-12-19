@@ -80,7 +80,8 @@ import { CHRONICLE_TOKENS } from '../tokens';
  *   chronicle observe-stop / observe-resume
  *   chronicle forget-scope   V1 scope-only forget of Chronicle-owned copies.
  *   chronicle vault-status / vault-resolve
- *   chronicle search   Lexical scan of vaulted ChatGPT conversation shards.
+ *   chronicle search   Lexical scan of vaulted ChatGPT shards and
+ *                      primary Cursor session transcripts.
  *   chronicle context-packet   Bounded read-only evidence packet.
  *   chronicle version   Print the engine CLI version.
  *
@@ -199,18 +200,21 @@ Commands:
   vault-status        Counts and scope flags for a private data-dir.
   vault-resolve       Copy one vault object out by content hash.
   search              Read-only lexical scan of vaulted ChatGPT
-                      conversation shards. No index, model, or MCP.
-                      Searches every mapping node with text, including
-                      off-current-path siblings. Forgotten scopes are
-                      omitted. Stopped scopes remain searchable.
-                      --role filters hits (user or assistant).
-                      --match raw is the default; normalized is a
-                      second inspectable rewrite.
+                      conversation shards and primary Cursor session
+                      transcripts (agent-transcripts/<id>/<id>.jsonl).
+                      No index, model, or MCP. ChatGPT searches every
+                      mapping node with text, including off-current-path
+                      siblings. Cursor indexes user/assistant text
+                      blocks only. Forgotten scopes are omitted.
+                      Stopped scopes remain searchable. --role filters
+                      hits (user or assistant). --match raw is the
+                      default; normalized is a second inspectable rewrite.
   context-packet      Read-only bounded evidence packet over vaulted
-                      ChatGPT shards. Requires --request JSON with
-                      explicit dataDir and scopes. Does not inherit
-                      the live default data-dir. No index, model, or
-                      identity resolution. Exit 0=ok, 2=partial, 1=else.
+                      ChatGPT shards and primary Cursor transcripts.
+                      Requires --request JSON with explicit dataDir and
+                      scopes. Does not inherit the live default
+                      data-dir. No index, model, or identity resolution.
+                      Exit 0=ok, 2=partial, 1=else.
   version             Print the engine CLI version (package.json).
 
 Options:

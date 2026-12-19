@@ -232,9 +232,7 @@ describe('SearchService', () => {
     writeFileSync(
       join(dir, 'conversations-000.json'),
       `${JSON.stringify(
-        shard('conv-ok', [
-          { id: 'n1', role: 'user', text: 'VISIBLE_NOTE' },
-        ]),
+        shard('conv-ok', [{ id: 'n1', role: 'user', text: 'VISIBLE_NOTE' }]),
       )}\n`,
     );
     await observe.handle({
@@ -359,5 +357,197 @@ describe('SearchService', () => {
     expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
     expect(result.shardsScanned).toBe(1);
     expect(result.nodesScanned).toBeGreaterThanOrEqual(1);
+  });
+
+  const observeCursorTree = async (
+    scopeId: string,
+    files: Record<string, string>,
+  ): Promise<void> => {
+    const root = join(dataDir, scopeId);
+    for (const [rel, body] of Object.entries(files)) {
+      const path = join(root, rel);
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, body);
+    }
+    await observe.handle({
+      op: 'init',
+      dataDir,
+      scopeId,
+      filePath: root,
+    });
+    await observe.handle({ op: 'observe', dataDir, scopeId });
+  };
+
+  const cursorUser = (text: string): string =>
+    `${JSON.stringify({
+      role: 'user',
+      message: {
+        content: [
+          {
+            type: 'text',
+            text: `<timestamp>noon</timestamp>\n<user_query>${text}</user_query>`,
+          },
+        ],
+      },
+    })}\n`;
+
+  it('finds Cursor transcript hits with hash and line/block coordinates', async () => {
+    const sessionId = 'sess-search-1';
+    await observeCursorTree('cursor-live', {
+      [`agent-transcripts/${sessionId}/${sessionId}.jsonl`]:
+        cursorUser('CURSOR_SEARCH_TOKEN lives here') +
+        `${JSON.stringify({
+          role: 'assistant',
+          message: {
+            content: [
+              { type: 'text', text: 'assistant CURSOR_SEARCH_TOKEN' },
+              {
+                type: 'tool_use',
+                name: 'Read',
+                input: { path: 'TOOL_SECRET_TOKEN' },
+              },
+            ],
+          },
+        })}\n`,
+    });
+    const result = await search.search({
+      dataDir,
+      query: 'CURSOR_SEARCH_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(result.status).toBe('ok');
+    expect(result.branchPolicy).toBe('cursor-jsonl-lines');
+    expect(result.hitCount).toBe(2);
+    expect(result.hits[0]?.conversationId).toBe(sessionId);
+    expect(result.hits[0]?.nodeId).toBe('L1:B0');
+    expect(result.hits[0]?.line).toBe(1);
+    expect(result.hits[0]?.block).toBe(0);
+    expect(result.hits[0]?.contentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.hits[0]?.eventTime).toBeUndefined();
+    const tools = await search.search({
+      dataDir,
+      query: 'TOOL_SECRET_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(tools.hitCount).toBe(0);
+  });
+
+  it('does not scan arbitrary JSONL, subagent logs, or metadata', async () => {
+    await observeCursorTree('cursor-mixed', {
+      'notes.jsonl': cursorUser('ARBITRARY_JSONL_TOKEN'),
+      'agent-transcripts/sess-p/sess-p.jsonl': cursorUser('PRIMARY_TOKEN'),
+      'agent-transcripts/sess-p/subagents/sub-1.jsonl':
+        cursorUser('SUBAGENT_TOKEN'),
+      'agent-transcripts/sess-p/meta.json': '{"title":"META_TOKEN"}\n',
+    });
+    expect(
+      (
+        await search.search({
+          dataDir,
+          query: 'ARBITRARY_JSONL_TOKEN',
+          limit: 20,
+          snippetChars: 80,
+        })
+      ).hitCount,
+    ).toBe(0);
+    expect(
+      (
+        await search.search({
+          dataDir,
+          query: 'SUBAGENT_TOKEN',
+          limit: 20,
+          snippetChars: 80,
+        })
+      ).hitCount,
+    ).toBe(0);
+    expect(
+      (
+        await search.search({
+          dataDir,
+          query: 'META_TOKEN',
+          limit: 20,
+          snippetChars: 80,
+        })
+      ).hitCount,
+    ).toBe(0);
+    expect(
+      (
+        await search.search({
+          dataDir,
+          query: 'PRIMARY_TOKEN',
+          limit: 20,
+          snippetChars: 80,
+        })
+      ).hitCount,
+    ).toBe(1);
+  });
+
+  it('omits forgotten Cursor scopes and still searches ChatGPT shards', async () => {
+    await observeCursorTree('cursor-secret', {
+      'agent-transcripts/sess-f/sess-f.jsonl': cursorUser(
+        'FORGOTTEN_CURSOR_TOKEN',
+      ),
+    });
+    await observeShard(
+      'live',
+      'conversations-000.json',
+      shard('conv-live', [
+        { id: 'n1', role: 'user', text: 'LIVE_CHATGPT_TOKEN' },
+      ]),
+    );
+    await observe.handle({
+      op: 'forget-scope',
+      dataDir,
+      scopeId: 'cursor-secret',
+    });
+    const forgotten = await search.search({
+      dataDir,
+      query: 'FORGOTTEN_CURSOR_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(forgotten.hitCount).toBe(0);
+    const live = await search.search({
+      dataDir,
+      query: 'LIVE_CHATGPT_TOKEN',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(live.hitCount).toBe(1);
+    expect(live.branchPolicy).toBe('all-mapping-nodes');
+  });
+
+  it('filters Cursor hits by role and supports normalized match', async () => {
+    await observeCursorTree('cursor-roles', {
+      'agent-transcripts/sess-r/sess-r.jsonl':
+        cursorUser('practice of  the paths') +
+        `${JSON.stringify({
+          role: 'assistant',
+          message: {
+            content: [{ type: 'text', text: 'practice of the paths reply' }],
+          },
+        })}\n`,
+    });
+    const users = await search.search({
+      dataDir,
+      query: 'practice of the paths',
+      role: 'user',
+      matchMode: 'normalized',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(users.hitCount).toBe(1);
+    expect(users.hits[0]?.role).toBe('user');
+    const assistants = await search.search({
+      dataDir,
+      query: 'practice of the paths',
+      role: 'assistant',
+      limit: 20,
+      snippetChars: 80,
+    });
+    expect(assistants.hitCount).toBe(1);
+    expect(assistants.hits[0]?.role).toBe('assistant');
   });
 });

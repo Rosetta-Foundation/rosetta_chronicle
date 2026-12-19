@@ -14,8 +14,17 @@ import {
 import type { IObserveConfigRepository } from '../repositories/observe-config.repository';
 import type { IObservationReceiptRepository } from '../repositories/observation-receipt.repository';
 import type { ISourceVaultRepository } from '../repositories/source-vault.repository';
-import { isConversationShardPath } from '../utils/lexical-search.utils';
-import { normalizeLexicalText } from '../utils/lexical-search.utils';
+import {
+  isConversationShardPath,
+  isSearchableVaultPath,
+  normalizeLexicalText,
+} from '../utils/lexical-search.utils';
+import {
+  cursorSequentialNeighbors,
+  isCursorPrimaryTranscriptPath,
+  parseCursorJsonlDiagnostics,
+  sessionIdFromCursorTranscriptPath,
+} from '../utils/cursor-jsonl-search.utils';
 import {
   MANDATORY_LIMITATIONS,
   packetPolicy,
@@ -65,6 +74,15 @@ const emptyCoverage = (): ContextPacketCoverage => ({
   earlyExitReasons: [],
 });
 
+const sourceTimeSemanticsOf = (
+  scannedChatgpt: boolean,
+  scannedCursor: boolean,
+): ContextPacket['sourceTimeSemantics'] => {
+  if (scannedChatgpt && scannedCursor) return 'mixed';
+  if (scannedCursor) return 'absent';
+  return 'vendor-create-time';
+};
+
 const basePacket = (
   input: ContextPacketInput,
   generatedAt: string,
@@ -106,7 +124,9 @@ const basePacket = (
 /**
  * Assembles one bounded lexical evidence packet. Read-only. Does not
  * call SearchService, a model, or persist the packet. Forgotten and
- * unrequested scopes do not appear in output.
+ * unrequested scopes do not appear in output. ChatGPT shards and
+ * primary Cursor transcripts are scanned from native bytes. Cursor
+ * neighbors stay inside one transcript object.
  */
 @injectable()
 export class ContextPacketService implements IContextPacketService {
@@ -194,7 +214,7 @@ export class ContextPacketService implements IContextPacketService {
     const occurrences: EligibleOccurrence[] = [];
     for (const receipt of inventory.receipts) {
       if (!allowed.has(receipt.scopeId)) continue;
-      if (!isConversationShardPath(receipt.sourcePath)) continue;
+      if (!isSearchableVaultPath(receipt.sourcePath)) continue;
       occurrences.push({
         scopeId: receipt.scopeId,
         observationId: receipt.observationId,
@@ -222,6 +242,9 @@ export class ContextPacketService implements IContextPacketService {
     const candidates: PacketCandidate[] = [];
     const shardNodes = new Map<string, DiagnosticNode[]>();
     const shardTopology = new Map<string, ConversationTopology[]>();
+    const cursorHashes = new Set<string>();
+    let scannedChatgpt = false;
+    let scannedCursor = false;
     let scannedBytes = 0;
     const hashes = [...byHash.keys()].sort();
 
@@ -256,7 +279,21 @@ export class ContextPacketService implements IContextPacketService {
       coverage.verifiedShards += 1;
       scannedBytes += verified.byteLength;
       coverage.scannedBytes = scannedBytes;
-      const parsed = parseShardDiagnostics(verified.bytes);
+      const sourcePath = group[0]?.sourcePath ?? '';
+      const cursorPath = isCursorPrimaryTranscriptPath(sourcePath);
+      const sessionId = cursorPath
+        ? sessionIdFromCursorTranscriptPath(sourcePath)
+        : undefined;
+      if (cursorPath) {
+        scannedCursor = true;
+        cursorHashes.add(hash);
+      } else if (isConversationShardPath(sourcePath)) {
+        scannedChatgpt = true;
+      }
+      const parsed =
+        cursorPath && sessionId !== undefined
+          ? parseCursorJsonlDiagnostics(verified.bytes, sessionId)
+          : parseShardDiagnostics(verified.bytes);
       if (parsed.malformedJson) {
         coverage.failedShards += 1;
         coverage.scanComplete = false;
@@ -330,6 +367,7 @@ export class ContextPacketService implements IContextPacketService {
       selected.selected,
       shardNodes,
       shardTopology,
+      cursorHashes,
       budgets.maxEvidenceItems,
       req.beforeEventTime,
     );
@@ -376,6 +414,18 @@ export class ContextPacketService implements IContextPacketService {
         message: `Dated nodes at or after ${req.beforeEventTime} were excluded. This is not known-at-time.`,
       });
     }
+    if (scannedCursor) {
+      limitations.push({
+        code: 'cursor-event-time-absent',
+        message:
+          'Cursor transcripts have no vendor create_time. Injected timestamp wrappers are not event time.',
+      });
+      limitations.push({
+        code: 'cursor-no-vendor-graph',
+        message:
+          'Cursor neighbors are sequential line/block order in one transcript object, not a vendor graph.',
+      });
+    }
 
     const unresolved: ContextPacketUnresolved[] = [
       {
@@ -406,6 +456,7 @@ export class ContextPacketService implements IContextPacketService {
             failures,
             selectedReasons,
             selected.omissionCounts,
+            sourceTimeSemanticsOf(scannedChatgpt, scannedCursor),
           ),
         ),
         'utf8',
@@ -445,6 +496,7 @@ export class ContextPacketService implements IContextPacketService {
       failures,
       selectedReasons,
       selected.omissionCounts,
+      sourceTimeSemanticsOf(scannedChatgpt, scannedCursor),
     );
 
     const valid = validateContextPacket(assembled);
@@ -514,6 +566,7 @@ export class ContextPacketService implements IContextPacketService {
     selected: PacketCandidate[],
     shardNodes: Map<string, DiagnosticNode[]>,
     shardTopology: Map<string, ConversationTopology[]>,
+    cursorHashes: Set<string>,
     budget: number,
     beforeEventTime?: string,
   ): PacketCandidate[] {
@@ -531,12 +584,17 @@ export class ContextPacketService implements IContextPacketService {
       const topo = topologies.find(
         (t) => t.conversationId === candidate.node.conversationId,
       );
-      const neighbors = neighborNodes(
-        nodes,
-        candidate.node,
-        topo?.mapping,
-        topo?.currentNode,
-      );
+      const neighbors = cursorHashes.has(candidate.occurrence.contentHash)
+        ? {
+            ...cursorSequentialNeighbors(nodes, candidate.node),
+            ambiguous: false,
+          }
+        : neighborNodes(
+            nodes,
+            candidate.node,
+            topo?.mapping,
+            topo?.currentNode,
+          );
       const extras: DiagnosticNode[] = [];
       if (neighbors.parent) extras.push(neighbors.parent);
       if (neighbors.child) extras.push(neighbors.child);
@@ -602,6 +660,7 @@ export class ContextPacketService implements IContextPacketService {
     failures: ContextPacketFailure[],
     selectedReasons: Record<string, number>,
     omissionCounts: Record<string, number>,
+    sourceTimeSemantics: ContextPacket['sourceTimeSemantics'] = 'vendor-create-time',
   ): ContextPacket {
     const partial =
       !coverage.scanComplete ||
@@ -614,7 +673,7 @@ export class ContextPacketService implements IContextPacketService {
       policy: packetPolicy(),
       status: partial ? 'partial' : 'ok',
       generatedAt,
-      sourceTimeSemantics: 'vendor-create-time',
+      sourceTimeSemantics,
       identityResolution: 'not-performed',
       conceptOrigin: 'not-established',
       scopes: req.scopes,
