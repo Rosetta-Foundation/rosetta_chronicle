@@ -17,6 +17,7 @@ import {
   getSearchHandler,
   getSearchCiteHandler,
   getContextPacketHandler,
+  getEvidenceBackupHandler,
   buildContainer,
 } from '../index';
 import {
@@ -39,6 +40,7 @@ import {
   DEFAULT_SNIPPET_CHARS,
 } from '../utils/lexical-search.utils';
 import { parseContextPacketRequestFile } from '../utils/context-packet-request.utils';
+import { evidenceBackupFail } from '../utils/evidence-backup.utils';
 import {
   resolveChronicleDataDir,
   resolveChronicleGraphsDir,
@@ -85,6 +87,9 @@ import { CHRONICLE_TOKENS } from '../tokens';
  *                      primary Cursor session transcripts.
  *   chronicle search-cite  Reopen one vaulted Cursor search citation.
  *   chronicle context-packet   Bounded read-only evidence packet.
+ *   chronicle backup           Portable local backup of selected vault evidence.
+ *   chronicle restore          Verified restore of a portable backup.
+ *   chronicle recover-evidence Original vault bytes for one cited hash.
  *   chronicle version   Print the engine CLI version.
  *
  * Daily Chronicle commands (backfill, append-session) are **deprecated /
@@ -124,6 +129,9 @@ Usage:
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
   chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
   chronicle context-packet --request <file>
+  chronicle backup --data-dir <dir> --output <dir> --scope <id> [--scope <id>] [--hash <hex>]
+  chronicle restore --backup <dir> --data-dir <dir>
+  chronicle recover-evidence --data-dir <dir> --scope <id> --hash <hex> --output <file>
   chronicle version
   chronicle queue [show] [--repo <path>]
   chronicle queue add "<title>" [--jira KEY] [--prd NNNN/N] [--due DATE] [--repo <path>]
@@ -232,6 +240,31 @@ Commands:
                       scopes. Does not inherit the live default
                       data-dir. No index, model, or identity resolution.
                       Exit 0=ok, 2=partial, 1=else.
+  backup              Copy explicitly selected vault objects and
+                      observation receipts into a new portable local
+                      directory. Requires --data-dir, --output, and
+                      --scope. Optional --hash limits objects. Does
+                      not inherit the live default data-dir. Does not
+                      re-observe live sources, encrypt, or upload.
+                      Verifies digest and size. Stdout is counts, not
+                      paths or bodies.
+  restore             Verify a portable backup and write objects plus
+                      original receipt bytes into --data-dir. Never
+                      overwrites a conflicting object or receipt.
+                      Refuses symlink destinations. Does not re-observe
+                      live sources. Restored scopes are stopped and
+                      use placeholder locators. Refuses an existing
+                      live, forgotten, or unrelated config before
+                      writing evidence. A second restore is allowed
+                      only when config already matches that stopped
+                      synthetic restore, and existing config bytes
+                      are left unchanged.
+  recover-evidence    Write the original vault bytes for one cited
+                      hash in one scope. Provider-neutral. Does not
+                      interpret conversation content. Verifies digest
+                      and size against the receipt. Requires explicit
+                      --data-dir. Never overwrites --output. Refuses
+                      symlink destinations. Stdout omits path and body.
   version             Print the engine CLI version (package.json).
 
 Options:
@@ -287,13 +320,17 @@ Options:
   --data-dir <dir>    Private observe vault + receipts. Defaults to
                       $CHRONICLE_DATA_DIR or
                       ~/.local/share/rosetta/chronicle/default.
-                      search-cite requires an explicit --data-dir.
-  --scope <id>        Allowlist scope id. Required for search-cite.
+                      search-cite, backup, restore, and
+                      recover-evidence require an explicit --data-dir.
+  --scope <id>        Allowlist scope id. Required for search-cite
+                      and recover-evidence. Repeatable on backup.
   --path <file-or-dir>
                       Source to allowlist (observe-init). Directory walks
                       that tree only; escaping symlinks are skipped.
   --hash <hex>        Vault object content hash (vault-resolve,
-                      search-cite).
+                      search-cite, recover-evidence). Repeatable on
+                      backup to select specific objects.
+  --backup <dir>      Portable evidence backup directory (restore).
   --line <n>          1-based Cursor JSONL line (search-cite).
   --block <n>         Zero-based content-block index on that line
                       (search-cite).
@@ -459,6 +496,9 @@ interface ParsedArgs {
   line?: number;
   block?: number;
   neighbors: boolean;
+  backupDir?: string;
+  scopeIds: string[];
+  contentHashes: string[];
 }
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -471,6 +511,8 @@ function parseArgs(argv: string[]): ParsedArgs {
     once: false,
     showConversationIds: false,
     neighbors: false,
+    scopeIds: [],
+    contentHashes: [],
   };
 
   if (args.length === 0 || args[0] === '-h' || args[0] === '--help') {
@@ -484,6 +526,14 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   result.command = args[0];
+
+  // Never let the general parser silently drop a selection or a dry-run flag.
+  const evidenceFlags = new Map<string, readonly string[]>([
+    ['backup', ['--data-dir', '--output', '--scope', '--hash']],
+    ['restore', ['--data-dir', '--backup']],
+    ['recover-evidence', ['--data-dir', '--output', '--scope', '--hash']],
+  ]).get(result.command);
+  const seenFlags = new Set<string>();
 
   let searchArgvCount = 0;
   if (result.command === 'search') {
@@ -526,6 +576,19 @@ function parseArgs(argv: string[]): ParsedArgs {
         ? 1 + searchArgvCount
         : 1;
   for (let i = startIdx; i < args.length; i++) {
+    const flag = args[i];
+    if (evidenceFlags !== undefined && flag !== '-h' && flag !== '--help') {
+      if (!evidenceFlags.includes(flag)) die('unsupported evidence option');
+      const repeatable =
+        result.command === 'backup' &&
+        (flag === '--scope' || flag === '--hash');
+      if (!repeatable && seenFlags.has(flag)) die(`duplicate ${flag}`);
+      seenFlags.add(flag);
+      const value = args[i + 1]?.trim();
+      if (value === undefined || value.length === 0 || value.startsWith('-')) {
+        die(`${flag} requires a value`);
+      }
+    }
     switch (args[i]) {
       case '--repo':
         result.repo = args[++i];
@@ -695,6 +758,10 @@ function parseArgs(argv: string[]): ParsedArgs {
         break;
       case '--scope':
         result.scopeId = args[++i];
+        if (result.scopeId !== undefined) result.scopeIds.push(result.scopeId);
+        break;
+      case '--backup':
+        result.backupDir = args[++i];
         break;
       case '--path':
         result.sourceFile = args[++i];
@@ -704,6 +771,8 @@ function parseArgs(argv: string[]): ParsedArgs {
         break;
       case '--hash':
         result.contentHash = args[++i];
+        if (result.contentHash !== undefined)
+          result.contentHashes.push(result.contentHash);
         break;
       case '--line':
         result.line = Number(args[++i]);
@@ -1696,6 +1765,74 @@ async function runSearchCite(args: ParsedArgs): Promise<void> {
   if (result.status !== 'ok') process.exit(1);
 }
 
+const reportBackupFailure = (): void => {
+  console.log(
+    JSON.stringify(
+      evidenceBackupFail('integrity', 'operation-failed'),
+      null,
+      2,
+    ),
+  );
+  process.exit(1);
+};
+
+async function runBackup(args: ParsedArgs): Promise<void> {
+  if (!args.dataDir) die('backup requires --data-dir <dir>');
+  if (!args.outputDir) die('backup requires --output <dir>');
+  if (args.scopeIds.length === 0) die('backup requires --scope <id>');
+  try {
+    const result = await getEvidenceBackupHandler().handle({
+      op: 'backup',
+      dataDir: args.dataDir,
+      outputDir: args.outputDir,
+      scopeIds: args.scopeIds,
+      ...(args.contentHashes.length > 0
+        ? { contentHashes: args.contentHashes }
+        : {}),
+    });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== 'ok') process.exit(1);
+  } catch {
+    reportBackupFailure();
+  }
+}
+
+async function runRestore(args: ParsedArgs): Promise<void> {
+  if (!args.backupDir) die('restore requires --backup <dir>');
+  if (!args.dataDir) die('restore requires --data-dir <dir>');
+  try {
+    const result = await getEvidenceBackupHandler().handle({
+      op: 'restore',
+      backupDir: args.backupDir,
+      dataDir: args.dataDir,
+    });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== 'ok') process.exit(1);
+  } catch {
+    reportBackupFailure();
+  }
+}
+
+async function runRecoverEvidence(args: ParsedArgs): Promise<void> {
+  if (!args.dataDir) die('recover-evidence requires --data-dir <dir>');
+  if (!args.scopeId) die('recover-evidence requires --scope <id>');
+  if (!args.contentHash) die('recover-evidence requires --hash <hex>');
+  if (!args.outputDir) die('recover-evidence requires --output <file>');
+  try {
+    const result = await getEvidenceBackupHandler().handle({
+      op: 'recover',
+      dataDir: args.dataDir,
+      scopeId: args.scopeId,
+      contentHash: args.contentHash,
+      outputPath: args.outputDir,
+    });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== 'ok') process.exit(1);
+  } catch {
+    reportBackupFailure();
+  }
+}
+
 async function runContextPacket(args: ParsedArgs): Promise<void> {
   if (!args.requestFile) {
     die('context-packet requires --request <file>');
@@ -1792,6 +1929,15 @@ async function main(): Promise<void> {
       break;
     case 'context-packet':
       await runContextPacket(args);
+      break;
+    case 'backup':
+      await runBackup(args);
+      break;
+    case 'restore':
+      await runRestore(args);
+      break;
+    case 'recover-evidence':
+      await runRecoverEvidence(args);
       break;
     default:
       console.error(`chronicle: unknown command '${args.command}'\n`);

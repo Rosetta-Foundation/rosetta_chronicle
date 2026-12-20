@@ -72,9 +72,15 @@ shards and primary Cursor session transcripts; no index),
 `chronicle search-cite` (reopen one vaulted Cursor search hit by
 hash and line/block; see
 [`docs/design/cursor-search-cite.md`](docs/design/cursor-search-cite.md)),
-and `chronicle context-packet` (bounded read-only evidence packet; no
+`chronicle context-packet` (bounded read-only evidence packet; no
 identity resolution; see
-[`docs/design/context-packet.md`](docs/design/context-packet.md))
+[`docs/design/context-packet.md`](docs/design/context-packet.md)),
+and `chronicle backup` / `chronicle restore` /
+`chronicle recover-evidence` (portable local copy and verified
+original-byte recovery of selected vault evidence; see
+[`docs/design/portable-evidence-backup.md`](docs/design/portable-evidence-backup.md)
+and proposed
+[`docs/adr/0001-portable-local-evidence-backup.md`](docs/adr/0001-portable-local-evidence-backup.md))
 are documented under [`docs/design/`](docs/design/).
 The memory-publication invariant for machine output lives in
 [`docs/design/interpretation-policy.md`](docs/design/interpretation-policy.md).

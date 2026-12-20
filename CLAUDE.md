@@ -56,6 +56,7 @@ src/
 ├── provenance.handler.ts        IProvenanceHandler (PRD-0027 graph traversal)
 ├── interpret.handler.ts         IInterpretHandler (PRD-0027 E4a machine interpretation)
 ├── current-understanding.handler.ts ICurrentUnderstandingHandler (PRD-0027 E6)
+├── evidence-backup.handler.ts   IEvidenceBackupHandler (portable local backup)
 ├── services/
 │   └── chronicle.service.ts     IChronicleService — synthesize sources → DailyChronicle
 ├── repositories/                one per source (interface + stub impl)

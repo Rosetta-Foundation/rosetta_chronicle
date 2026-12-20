@@ -1,8 +1,14 @@
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   unlinkSync,
   writeFileSync,
 } from 'fs';
@@ -28,6 +34,7 @@ export interface ReceiptInventory {
  */
 export interface IObservationReceiptRepository {
   append(dataDir: string, receipt: ObservationReceipt): Promise<void>;
+  receiptPath(dataDir: string, observationId: string): string;
   list(dataDir: string): Promise<ObservationReceipt[]>;
   /**
    * Diagnostic inventory. Malformed or unshaped JSON is counted, not
@@ -35,6 +42,16 @@ export interface IObservationReceiptRepository {
    * unbounded-scan. Legacy `list` is unchanged.
    */
   listResolved(dataDir: string, maxReceipts: number): Promise<ReceiptInventory>;
+  /**
+   * Bounded no-follow inventory for portable backup. A symlink
+   * receipts directory or receipt file is counted invalid. Size is
+   * checked before the body is read.
+   */
+  listResolvedNoFollow(
+    dataDir: string,
+    maxReceipts: number,
+    maxReceiptBytes: number,
+  ): Promise<ReceiptInventory>;
   deleteByScope(dataDir: string, scopeId: string): Promise<number>;
 }
 
@@ -78,6 +95,11 @@ export class ObservationReceiptRepository implements IObservationReceiptReposito
       flag: 'wx',
       mode: 0o600,
     });
+  }
+
+  /** @inheritDoc */
+  receiptPath(dataDir: string, observationId: string): string {
+    return join(this.dir(dataDir), `${observationId}.json`);
   }
 
   /** @inheritDoc */
@@ -144,6 +166,65 @@ export class ObservationReceiptRepository implements IObservationReceiptReposito
   }
 
   /** @inheritDoc */
+  async listResolvedNoFollow(
+    dataDir: string,
+    maxReceipts: number,
+    maxReceiptBytes: number,
+  ): Promise<ReceiptInventory> {
+    const dir = this.dir(dataDir);
+    let dirSt;
+    try {
+      dirSt = lstatSync(dir);
+    } catch {
+      return {
+        receipts: [],
+        discovered: 0,
+        invalid: 0,
+        truncated: false,
+      };
+    }
+    if (dirSt.isSymbolicLink() || !dirSt.isDirectory()) {
+      return {
+        receipts: [],
+        discovered: 0,
+        invalid: 1,
+        truncated: false,
+      };
+    }
+    const names = readdirSync(dir)
+      .filter((name) => name.endsWith('.json'))
+      .sort();
+    const receipts: ObservationReceipt[] = [];
+    let discovered = 0;
+    let invalid = 0;
+    let truncated = false;
+    for (const name of names) {
+      discovered += 1;
+      if (discovered > maxReceipts) {
+        truncated = true;
+        break;
+      }
+      const file = join(dir, name);
+      const raw = readReceiptNoFollow(file, maxReceiptBytes);
+      if (!raw) {
+        invalid += 1;
+        continue;
+      }
+      try {
+        const parsed: unknown = JSON.parse(raw.toString('utf8'));
+        if (!isObservationReceiptShape(parsed)) {
+          invalid += 1;
+          continue;
+        }
+        receipts.push(parsed);
+      } catch {
+        invalid += 1;
+      }
+    }
+    return { receipts, discovered, invalid, truncated };
+  }
+
+  /** @inheritDoc */
   async deleteByScope(dataDir: string, scopeId: string): Promise<number> {
     const dir = this.dir(dataDir);
     if (!existsSync(dir)) return 0;
@@ -164,3 +245,38 @@ export class ObservationReceiptRepository implements IObservationReceiptReposito
     return n;
   }
 }
+
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+const readReceiptNoFollow = (path: string, maxBytes: number): Buffer | null => {
+  let st;
+  try {
+    st = lstatSync(path);
+  } catch {
+    return null;
+  }
+  if (st.isSymbolicLink() || !st.isFile()) return null;
+  if (st.size > maxBytes) return null;
+  const flags = constants.O_RDONLY | NOFOLLOW;
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, flags);
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.size > maxBytes) return null;
+    const chunks: Buffer[] = [];
+    const buf = Buffer.alloc(64 * 1024);
+    let total = 0;
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      total += n;
+      if (total > maxBytes) return null;
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
+    return Buffer.concat(chunks);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+};

@@ -184,6 +184,22 @@ import {
   IContextPacketHandler,
   ContextPacketHandler,
 } from './context-packet.handler';
+import {
+  IPrivateExclusiveFileRepository,
+  PrivateExclusiveFileRepository,
+} from './repositories/private-exclusive-file.repository';
+import {
+  IEvidenceBackupBundleRepository,
+  EvidenceBackupBundleRepository,
+} from './repositories/evidence-backup-bundle.repository';
+import {
+  IEvidenceBackupService,
+  EvidenceBackupService,
+} from './services/evidence-backup.service';
+import {
+  IEvidenceBackupHandler,
+  EvidenceBackupHandler,
+} from './evidence-backup.handler';
 
 /**
  * Composition root. Wires the InversifyJS container and exposes a factory for
@@ -269,6 +285,16 @@ export const buildContainer = (): Container => {
       CHRONICLE_TOKENS.ObservationReceiptRepository,
     )
     .to(ObservationReceiptRepository);
+  container
+    .bind<IPrivateExclusiveFileRepository>(
+      CHRONICLE_TOKENS.PrivateExclusiveFileRepository,
+    )
+    .to(PrivateExclusiveFileRepository);
+  container
+    .bind<IEvidenceBackupBundleRepository>(
+      CHRONICLE_TOKENS.EvidenceBackupBundleRepository,
+    )
+    .to(EvidenceBackupBundleRepository);
 
   // Services
   container
@@ -322,6 +348,9 @@ export const buildContainer = (): Container => {
   container
     .bind<IContextPacketService>(CHRONICLE_TOKENS.ContextPacketService)
     .to(ContextPacketService);
+  container
+    .bind<IEvidenceBackupService>(CHRONICLE_TOKENS.EvidenceBackupService)
+    .to(EvidenceBackupService);
 
   // Handlers
   container
@@ -375,6 +404,9 @@ export const buildContainer = (): Container => {
   container
     .bind<IContextPacketHandler>(CHRONICLE_TOKENS.ContextPacketHandler)
     .to(ContextPacketHandler);
+  container
+    .bind<IEvidenceBackupHandler>(CHRONICLE_TOKENS.EvidenceBackupHandler)
+    .to(EvidenceBackupHandler);
 
   return container;
 };
@@ -480,5 +512,12 @@ export const getSearchCiteHandler = (): ISearchCiteHandler => {
 export const getContextPacketHandler = (): IContextPacketHandler => {
   return buildContainer().get<IContextPacketHandler>(
     CHRONICLE_TOKENS.ContextPacketHandler,
+  );
+};
+
+/** Resolve the portable evidence backup handler from a fresh container. */
+export const getEvidenceBackupHandler = (): IEvidenceBackupHandler => {
+  return buildContainer().get<IEvidenceBackupHandler>(
+    CHRONICLE_TOKENS.EvidenceBackupHandler,
   );
 };

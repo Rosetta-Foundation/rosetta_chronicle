@@ -26,6 +26,7 @@ export const CHRONICLE_TOKENS = {
   SearchHandler: Symbol.for('SearchHandler'),
   SearchCiteHandler: Symbol.for('SearchCiteHandler'),
   ContextPacketHandler: Symbol.for('ContextPacketHandler'),
+  EvidenceBackupHandler: Symbol.for('EvidenceBackupHandler'),
 
   // Services
   ChronicleService: Symbol.for('ChronicleService'),
@@ -45,6 +46,7 @@ export const CHRONICLE_TOKENS = {
   SearchService: Symbol.for('SearchService'),
   SearchCiteService: Symbol.for('SearchCiteService'),
   ContextPacketService: Symbol.for('ContextPacketService'),
+  EvidenceBackupService: Symbol.for('EvidenceBackupService'),
 
   // Repositories (one per source)
   GitRepository: Symbol.for('GitRepository'),
@@ -73,4 +75,6 @@ export const CHRONICLE_TOKENS = {
   SourceVaultRepository: Symbol.for('SourceVaultRepository'),
   ObserveConfigRepository: Symbol.for('ObserveConfigRepository'),
   ObservationReceiptRepository: Symbol.for('ObservationReceiptRepository'),
+  PrivateExclusiveFileRepository: Symbol.for('PrivateExclusiveFileRepository'),
+  EvidenceBackupBundleRepository: Symbol.for('EvidenceBackupBundleRepository'),
 } as const;

@@ -36,6 +36,8 @@ Rebuild after pulling CLI changes (`./scripts/install.sh` or
 conversation shards in that data-dir (read-only; no index).
 `chronicle search-cite` reopens one Cursor hit and requires an
 explicit `--data-dir`; it does not use this default.
+`chronicle backup`, `chronicle restore`, and
+`chronicle recover-evidence` also require an explicit `--data-dir`.
 
 Observe and vault commands use, in order:
 

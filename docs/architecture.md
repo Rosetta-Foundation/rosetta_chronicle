@@ -204,6 +204,23 @@ timestamps, or inherit the live default data-dir. Derived/evaluation
 attachment is deferred until a verified vault-to-graph membership
 exists. See `docs/design/context-packet.md`.
 
+Portable local evidence backup is a thirteenth handler:
+`EvidenceBackupHandler` → `EvidenceBackupService` → observe
+config, receipts, vault, bundle, and exclusive-file repositories.
+`chronicle backup` copies explicitly selected vault objects and
+original receipt bytes into a new local directory.
+`chronicle restore` verifies digest and size, then writes without
+re-observing live sources. Restore refuses an existing live or
+unrelated config before writing evidence and does not merge into
+a live data-dir. `chronicle recover-evidence` writes
+original bytes for one cited hash and does not interpret
+conversation content. These commands require an explicit
+`--data-dir`, refuse overwrite and symlink destinations, and do
+not encrypt, schedule, or upload. They are not parity with future
+remote replication, native snapshots, or attachment pipelines.
+See `docs/design/portable-evidence-backup.md` and proposed
+`docs/adr/0001-portable-local-evidence-backup.md`.
+
 ### Dependency direction
 
 ```
