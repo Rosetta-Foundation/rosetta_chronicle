@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { ITemporalHandler, TemporalHandler } from './temporal.handler';
+import { ITemporalService, TemporalService } from './services/temporal.service';
 import { CodexHandler, ICodexHandler } from './codex.handler';
 import { CodexService, ICodexService } from './services/codex.service';
 import {
@@ -358,6 +360,8 @@ export const buildContainer = (): Container => {
   container
     .bind<ISearchCiteService>(CHRONICLE_TOKENS.SearchCiteService)
     .to(SearchCiteService);
+  container.bind<ITemporalService>(CHRONICLE_TOKENS.TemporalService).to(TemporalService);
+  container.bind<ITemporalHandler>(CHRONICLE_TOKENS.TemporalHandler).to(TemporalHandler);
   container
     .bind<IRecallService>(CHRONICLE_TOKENS.RecallService)
     .to(RecallService);
@@ -553,3 +557,6 @@ export const getEvidenceBackupHandler = (): IEvidenceBackupHandler => {
 
 export const getCodexHandler = (): ICodexHandler =>
   buildContainer().get<ICodexHandler>(CHRONICLE_TOKENS.CodexHandler);
+
+export const getTemporalHandler = (): ITemporalHandler =>
+  buildContainer().get<ITemporalHandler>(CHRONICLE_TOKENS.TemporalHandler);

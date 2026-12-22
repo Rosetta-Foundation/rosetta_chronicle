@@ -28,6 +28,8 @@ export const CHRONICLE_TOKENS = {
   ObserveHandler: Symbol.for('ObserveHandler'),
   SearchHandler: Symbol.for('SearchHandler'),
   SearchCiteHandler: Symbol.for('SearchCiteHandler'),
+  TemporalHandler: Symbol.for('TemporalHandler'),
+  TemporalService: Symbol.for('TemporalService'),
   RecallHandler: Symbol.for('RecallHandler'),
   ContextPacketHandler: Symbol.for('ContextPacketHandler'),
   EvidenceBackupHandler: Symbol.for('EvidenceBackupHandler'),

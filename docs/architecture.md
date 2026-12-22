@@ -289,3 +289,9 @@ Prefer small iterations, strong architecture, domain-first modeling, clean abstr
 local-first development, AI-assisted implementation, and extensive automated testing. Avoid
 premature optimization. Focus first on proving that engineering activity can be transformed into
 durable organizational knowledge.
+
+## Conversation time
+
+The [Temporal Loom](design/temporal-loom.md) handler validates a clock-only
+request. Its injected service computes calendar and elapsed differences
+without repository access or writes. Source clocks remain part of recall.

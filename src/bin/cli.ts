@@ -16,6 +16,7 @@ import {
   getChatGptConversationLocateHandler,
   getObserveHandler,
   getRecallHandler,
+  getTemporalHandler,
   getSearchHandler,
   getSearchCiteHandler,
   getContextPacketHandler,
@@ -129,6 +130,7 @@ Usage:
   chronicle forget-scope [--data-dir <dir>] --scope <id>
   chronicle vault-status [--data-dir <dir>]
   chronicle vault-resolve [--data-dir <dir>] --hash <hex> --output <file>
+  chronicle temporal --request <file|->
   chronicle recall --request <file|->
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
   chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
@@ -227,6 +229,7 @@ Commands:
                       hits (user or assistant). --match raw is the
                       default; normalized is a second inspectable rewrite.
                       Malformed Cursor JSONL is reported on scanComplete.
+  temporal            Compare explicit instants in one time zone (temporal/1).
   recall              Ranked local evidence and exact citation recovery.
                       Requires recall/1 JSON with dataDir, scopes and
                       query, selectors or ref. Use - for stdin. Private
@@ -359,7 +362,7 @@ Options:
                       or normalized (collapse whitespace; strip * _).
                       Punctuation is unchanged. Normalized returns
                       normalizedQuery so the rewrite is visible.
-  --request <file>    JSON request for context-packet or recall. Authorizes
+  --request <file>    JSON for temporal, context-packet or recall. Authorizes
                       reading that file only. Not persisted.
   --once              Single watch/start pass; do not poll.
   --source-graph-hash <hex>
@@ -541,9 +544,9 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   result.command = args[0];
-  if (result.command === 'recall' && args[1] !== '--help' && args[1] !== '-h') {
+  if (['recall', 'temporal'].includes(result.command) && args[1] !== '--help' && args[1] !== '-h') {
     if (args.length !== 3 || args[1] !== '--request' || !args[2]) {
-      die('recall requires --request <file|->');
+      die(result.command + ' requires --request <file|->');
     }
     result.requestFile = args[2];
     return result;
@@ -1864,7 +1867,7 @@ async function runRecoverEvidence(args: ParsedArgs): Promise<void> {
   }
 }
 
-async function runRecall(args: ParsedArgs): Promise<void> {
+async function runReadRequest(args: ParsedArgs): Promise<void> {
   let request: unknown;
   try {
     const file = args.requestFile === '-' ? 0 : args.requestFile!;
@@ -1872,7 +1875,9 @@ async function runRecall(args: ParsedArgs): Promise<void> {
   } catch {
     request = null;
   }
-  const result = await getRecallHandler().handle(request);
+  const result = args.command === 'temporal'
+    ? getTemporalHandler().handle(request)
+    : await getRecallHandler().handle(request);
   console.log(JSON.stringify(result));
   process.exitCode =
     result.status === 'ok' ? 0 : result.status === 'partial' ? 2 : 1;
@@ -1997,8 +2002,9 @@ async function main(): Promise<void> {
     case 'vault-resolve':
       await runObserve(args);
       break;
+    case 'temporal':
     case 'recall':
-      await runRecall(args);
+      await runReadRequest(args);
       break;
     case 'search':
       await runSearch(args);

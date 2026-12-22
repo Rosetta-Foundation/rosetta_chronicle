@@ -97,3 +97,8 @@ The memory-publication invariant for machine output lives in
 ## License
 
 [Apache-2.0](LICENSE) — Copyright 2026 Rosetta Foundation.
+
+## Temporal Loom
+
+`chronicle temporal --request -` compares explicitly supplied wall-clock
+instants and local calendar dates. See the [clock contract and example](docs/design/temporal-loom.md).
