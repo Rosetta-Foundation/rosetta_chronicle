@@ -157,3 +157,13 @@ enrollment. Local bytes and temporary stages rely on account permissions
 and OS disk encryption. Keep backups private. Roll back by stopping the
 watcher, retaining the isolated store and removing the new CLI from use.
 No pre-existing receipt migration or backup job change is needed.
+
+### Internal recall scan
+
+The in-process v1 reader accepts a read-only `scan` for up to 16 literal
+alternatives over one enrolled rollout. It checks the expected receipt IDs
+and byte total before reading. A concurrent append that changes this snapshot
+withholds the read. The next request can retry with a fresh inventory.
+The reader verifies the chain once and keeps the latest matching blocks in
+observation order (at most 10,000). Overflow reports incomplete coverage.
+The public CLI retains its existing paginated search and rejects `scan`.

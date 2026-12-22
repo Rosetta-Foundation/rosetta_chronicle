@@ -36,7 +36,27 @@ export function isCodexRequest(v: unknown): v is CodexRequestV1 {
   )
     return false;
   const keys = ['version', 'dataDir', 'scopeId', 'op'];
-  if (v.op === 'search') {
+  if (v.op === 'scan') {
+    keys.push('terms', 'limit', 'expectedBytes', 'receiptIds');
+    if (
+      !Array.isArray(v.terms) ||
+      !v.terms.length ||
+      v.terms.length > 16 ||
+      !Array.from(v.terms).every(
+        (t) => typeof t === 'string' && t.trim() && t.length <= 1024,
+      ) ||
+      !positive(v.limit) ||
+      v.limit > 10000 ||
+      !(v.expectedBytes === 0 || positive(v.expectedBytes)) ||
+      v.expectedBytes > 128 * 1024 * 1024 ||
+      !Array.isArray(v.receiptIds) ||
+      v.receiptIds.length > 4096 ||
+      !Array.from(v.receiptIds).every(
+        (id) => typeof id === 'string' && id.length > 0 && id.length <= 256,
+      )
+    )
+      return false;
+  } else if (v.op === 'search') {
     keys.push('query', 'limit', 'after');
     if (
       typeof v.query !== 'string' ||

@@ -50,6 +50,17 @@ export class CodexService implements ICodexService {
       const scope = await this.scope(request);
       if (!scope) return withheld;
       const rows = await this.inventory(request);
+      if (request.op === 'scan') {
+        // Do not read newly appended bytes outside the caller's budgeted snapshot.
+        const ids = new Set(request.receiptIds);
+        if (
+          ids.size !== rows.length ||
+          ids.size !== request.receiptIds.length ||
+          rows.some((r) => !ids.has(r.observationId)) ||
+          rows.reduce((n, r) => n + r.bytes, 0) !== request.expectedBytes
+        )
+          return withheld;
+      }
       if (
         scope.path !== restoredScopePath(request.scopeId) &&
         (!isRollout(scope.path, request.scopeId.slice(CODEX_PREFIX.length)) ||

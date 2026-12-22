@@ -73,7 +73,21 @@ export async function readCodex(
   chunks: AsyncIterable<{ receipt: CodexReceiptV1; bytes: Buffer }>,
 ): Promise<CodexResultV1> {
   const hits: CodexMessageV1[] = [];
-  const ref = request.op === 'resolve' ? request.ref : request.after;
+  const ref =
+    request.op === 'resolve'
+      ? request.ref
+      : request.op === 'search'
+        ? request.after
+        : undefined;
+  // Match the same Unicode literal alternatives as recall. Ranking, word
+  // boundaries and marker filters are applied by the consumer.
+  const patterns =
+    request.op === 'scan'
+      ? request.terms.map(
+          (t) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu'),
+        )
+      : [];
+  let oldest = 0;
   let passed = !ref;
   let line = 0,
     malformedLines = 0,
@@ -151,15 +165,17 @@ export async function readCodex(
             replay ||
             !passed ||
             exact ||
-            lexicalIndexOf(block.text, request.query) < 0
+            (request.op === 'scan'
+              ? !patterns.some((p) => p.test(block.text))
+              : lexicalIndexOf(block.text, request.query) < 0)
           )
             continue;
           if (hits.length >= (request.limit ?? 20)) {
             truncated = true;
-            continue;
+            if (request.op !== 'scan') continue;
           }
         }
-        hits.push({
+        const hit: CodexMessageV1 = {
           ...block,
           scopeId: r.scopeId,
           sessionId,
@@ -173,7 +189,12 @@ export async function readCodex(
           capturedAt: r.capturedAt,
           contentHash: r.contentHash,
           ...codexClock(row.timestamp),
-        });
+        };
+        // Keep the newest matches on overload, with explicit partial coverage.
+        if (request.op === 'scan' && hits.length === request.limit) {
+          hits[oldest] = hit;
+          oldest = (oldest + 1) % request.limit;
+        } else hits.push(hit);
       }
     }
   }
@@ -181,7 +202,7 @@ export async function readCodex(
   return {
     version: 1,
     status: 'ok',
-    hits,
+    hits: oldest ? hits.slice(oldest).concat(hits.slice(0, oldest)) : hits,
     compactions,
     malformedLines,
     truncated,

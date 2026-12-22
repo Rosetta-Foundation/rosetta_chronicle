@@ -1778,6 +1778,13 @@ export type CodexRequestV1 = {
   scopeId: string;
 } & (
   | { op: 'capture' }
+  | {
+      op: 'scan';
+      terms: string[];
+      limit: number;
+      expectedBytes: number;
+      receiptIds: string[];
+    }
   | { op: 'search'; query: string; limit?: number; after?: CodexCoordinateV1 }
   | { op: 'resolve'; ref: CodexCoordinateV1 }
 );

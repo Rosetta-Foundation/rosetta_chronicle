@@ -1888,7 +1888,9 @@ async function runCodex(args: ParsedArgs): Promise<void> {
     );
     const request = JSON.parse(raw);
     const watch = args.command === 'codex-watch';
-    if (watch && request?.op !== 'capture') throw Error();
+    // Batched reads belong to the in-process recall adapter only.
+    if (request?.op === 'scan' || (watch && request?.op !== 'capture'))
+      throw Error();
     const handler = getCodexHandler();
     do {
       const result = await handler.handle(request);

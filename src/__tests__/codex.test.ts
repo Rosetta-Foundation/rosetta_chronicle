@@ -475,3 +475,42 @@ it('rejects a malformed inventory or an ambiguous allowlist even for previously 
   writeFileSync(join(dataDir, 'receipts', 'bad.json'), '{');
   expect(await search()).toMatchObject({ status: 'unavailable' });
 });
+
+it('scans alternatives once against a bounded receipt snapshot and keeps late corrections', async () => {
+  const raw =
+    header() +
+    message('early lamp') +
+    message('plain') +
+    message('second lamp [1]') +
+    message('Correction: [1] east');
+  await enroll(raw);
+  await capture();
+  const request = {
+    ...base(),
+    op: 'scan' as const,
+    terms: ['lamp', '[1]'],
+    receiptIds: receipts().map((r) => r.observationId),
+    expectedBytes: Buffer.byteLength(raw),
+    limit: 2,
+  };
+  const reader = getCodexHandler();
+  const result = success(await reader.handle(request));
+  expect(result.hits.map((h) => h.text)).toEqual([
+    'second lamp [1]',
+    'Correction: [1] east',
+  ]);
+  expect(result).toMatchObject({ truncated: true, scanComplete: false });
+  expect(
+    success(await reader.handle({ ...request, limit: 3 })).hits,
+  ).toHaveLength(3);
+  expect((await reader.handle({ ...request, terms: [] })).status).toBe(
+    'invalid',
+  );
+  expect((await reader.handle({ ...request, expectedBytes: 1 })).status).toBe(
+    'withheld',
+  );
+  expect(run(request).status).toBe(2);
+  appendFileSync(path(), message('new append'));
+  await capture();
+  expect((await reader.handle(request)).status).toBe('withheld');
+});
