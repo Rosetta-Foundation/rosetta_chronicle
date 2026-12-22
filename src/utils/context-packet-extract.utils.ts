@@ -110,35 +110,50 @@ const parentOf = (node: unknown): string | null => {
  * Walk parent links from `current_node`. Cycles or a missing parent
  * make membership unknown rather than inventing a current path.
  */
-export const classifyBranch = (
+const currentPathOf = (
   mapping: Record<string, unknown>,
   currentNode: string | undefined,
-  nodeId: string,
-): { branch: ContextPacketBranch; broken: boolean } => {
+): { path: Set<string> | undefined; broken: boolean } => {
   if (currentNode === undefined || currentNode.length === 0) {
-    return { branch: 'unknown', broken: false };
+    return { path: undefined, broken: false };
   }
-  const seen = new Set<string>();
-  let cursor: string | undefined = currentNode;
   const path = new Set<string>();
+  let cursor: string | undefined = currentNode;
   while (cursor !== undefined) {
-    if (seen.has(cursor)) {
-      return { branch: 'unknown', broken: true };
+    if (path.has(cursor)) {
+      return { path: undefined, broken: true };
     }
-    seen.add(cursor);
     path.add(cursor);
     const node = mapping[cursor];
     if (node === undefined) {
-      return { branch: 'unknown', broken: true };
+      return { path: undefined, broken: true };
     }
     const parent = parentOf(node);
     if (parent === null) break;
     cursor = parent;
   }
+  return { path, broken: false };
+};
+
+const classifyFromCurrentPath = (
+  currentPath: { path: Set<string> | undefined; broken: boolean },
+  nodeId: string,
+): { branch: ContextPacketBranch; broken: boolean } => {
+  if (currentPath.path === undefined) {
+    return { branch: 'unknown', broken: currentPath.broken };
+  }
   return {
-    branch: path.has(nodeId) ? 'current-path' : 'off-path',
+    branch: currentPath.path.has(nodeId) ? 'current-path' : 'off-path',
     broken: false,
   };
+};
+
+export const classifyBranch = (
+  mapping: Record<string, unknown>,
+  currentNode: string | undefined,
+  nodeId: string,
+): { branch: ContextPacketBranch; broken: boolean } => {
+  return classifyFromCurrentPath(currentPathOf(mapping, currentNode), nodeId);
 };
 
 export const currentPathChildOf = (
@@ -216,6 +231,7 @@ export const parseShardDiagnostics = (bytes: Buffer): ShardParseResult => {
       ...(currentNode !== undefined ? { currentNode } : {}),
       mapping,
     });
+    const currentPath = currentPathOf(mapping, currentNode);
     for (const [nodeId, node] of Object.entries(mapping)) {
       if (!isRecord(node)) {
         unsupportedNodes += 1;
@@ -234,7 +250,7 @@ export const parseShardDiagnostics = (bytes: Buffer): ShardParseResult => {
       if (extracted.unsupported) unsupportedNodes += 1;
       if (extracted.text.length === 0) continue;
       const clock = eventTimeOfNode(node);
-      const classified = classifyBranch(mapping, currentNode, nodeId);
+      const classified = classifyFromCurrentPath(currentPath, nodeId);
       if (classified.broken) cyclicOrMissingParent = true;
       nodes.push({
         conversationId,
