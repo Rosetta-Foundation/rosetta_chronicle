@@ -128,3 +128,6 @@ chronicle search <query> [--data-dir <dir>] [--scope <id>]
 `<query>` may be one quoted string or several words. Flags after the
 query are parsed either way — do not count spaces inside a quoted
 query as extra argv tokens.
+
+See [recall/1](recall.md) for a separate ranked interface that also
+supports extracted-text recovery and consumer-managed delivery IDs.

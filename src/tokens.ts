@@ -25,6 +25,7 @@ export const CHRONICLE_TOKENS = {
   ObserveHandler: Symbol.for('ObserveHandler'),
   SearchHandler: Symbol.for('SearchHandler'),
   SearchCiteHandler: Symbol.for('SearchCiteHandler'),
+  RecallHandler: Symbol.for('RecallHandler'),
   ContextPacketHandler: Symbol.for('ContextPacketHandler'),
   EvidenceBackupHandler: Symbol.for('EvidenceBackupHandler'),
 
@@ -45,6 +46,9 @@ export const CHRONICLE_TOKENS = {
   ObserveService: Symbol.for('ObserveService'),
   SearchService: Symbol.for('SearchService'),
   SearchCiteService: Symbol.for('SearchCiteService'),
+  // Optional Codex v1 provider. Keep the read port usable without capture.
+  RecallCodexReader: Symbol.for('CodexService'),
+  RecallService: Symbol.for('RecallService'),
   ContextPacketService: Symbol.for('ContextPacketService'),
   EvidenceBackupService: Symbol.for('EvidenceBackupService'),
 

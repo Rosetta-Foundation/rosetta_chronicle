@@ -14,6 +14,7 @@ import {
   getChatGptConversationViewHandler,
   getChatGptConversationLocateHandler,
   getObserveHandler,
+  getRecallHandler,
   getSearchHandler,
   getSearchCiteHandler,
   getContextPacketHandler,
@@ -126,6 +127,7 @@ Usage:
   chronicle forget-scope [--data-dir <dir>] --scope <id>
   chronicle vault-status [--data-dir <dir>]
   chronicle vault-resolve [--data-dir <dir>] --hash <hex> --output <file>
+  chronicle recall --request <file|->
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
   chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
   chronicle context-packet --request <file>
@@ -221,6 +223,10 @@ Commands:
                       hits (user or assistant). --match raw is the
                       default; normalized is a second inspectable rewrite.
                       Malformed Cursor JSONL is reported on scanComplete.
+  recall              Ranked local evidence and exact citation recovery.
+                      Requires recall/1 JSON with dataDir, scopes and
+                      query, selectors or ref. Use - for stdin. Private
+                      JSON on stdout. Exit 2 means partial coverage.
   search-cite         Reopen one previously returned Cursor search hit
                       from the vaulted transcript object. Requires
                       explicit --data-dir, --scope, --conversation-id,
@@ -344,7 +350,7 @@ Options:
                       or normalized (collapse whitespace; strip * _).
                       Punctuation is unchanged. Normalized returns
                       normalizedQuery so the rewrite is visible.
-  --request <file>    JSON request for context-packet. Authorizes
+  --request <file>    JSON request for context-packet or recall. Authorizes
                       reading that file only. Not persisted.
   --once              Single watch/start pass; do not poll.
   --source-graph-hash <hex>
@@ -526,6 +532,13 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   result.command = args[0];
+  if (result.command === 'recall' && args[1] !== '--help' && args[1] !== '-h') {
+    if (args.length !== 3 || args[1] !== '--request' || !args[2]) {
+      die('recall requires --request <file|->');
+    }
+    result.requestFile = args[2];
+    return result;
+  }
 
   // Never let the general parser silently drop a selection or a dry-run flag.
   const evidenceFlags = new Map<string, readonly string[]>([
@@ -1833,6 +1846,20 @@ async function runRecoverEvidence(args: ParsedArgs): Promise<void> {
   }
 }
 
+async function runRecall(args: ParsedArgs): Promise<void> {
+  let request: unknown;
+  try {
+    const file = args.requestFile === '-' ? 0 : args.requestFile!;
+    request = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    request = null;
+  }
+  const result = await getRecallHandler().handle(request);
+  console.log(JSON.stringify(result));
+  process.exitCode =
+    result.status === 'ok' ? 0 : result.status === 'partial' ? 2 : 1;
+}
+
 async function runContextPacket(args: ParsedArgs): Promise<void> {
   if (!args.requestFile) {
     die('context-packet requires --request <file>');
@@ -1920,6 +1947,9 @@ async function main(): Promise<void> {
     case 'vault-status':
     case 'vault-resolve':
       await runObserve(args);
+      break;
+    case 'recall':
+      await runRecall(args);
       break;
     case 'search':
       await runSearch(args);

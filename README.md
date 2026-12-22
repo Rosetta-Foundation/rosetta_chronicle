@@ -75,6 +75,8 @@ hash and line/block; see
 `chronicle context-packet` (bounded read-only evidence packet; no
 identity resolution; see
 [`docs/design/context-packet.md`](docs/design/context-packet.md)),
+[`chronicle recall --request <file|->`](docs/design/recall.md)
+(ranked cross-session evidence, incremental delivery and exact turn recovery),
 and `chronicle backup` / `chronicle restore` /
 `chronicle recover-evidence` (portable local copy and verified
 original-byte recovery of selected vault evidence; see

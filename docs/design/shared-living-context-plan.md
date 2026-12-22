@@ -11,6 +11,10 @@ implementation_scope: source-only T0–T3 + T5; T4 deferred
 
 Build a local, read-only context packet over already-authorized Chronicle evidence. Recover earlier expression across conversation boundaries, keep authorship and time visible, and refuse to turn contextual similarity into identity. Start with existing lexical and source-resolution machinery. A packet is a disposable access artifact, not a person model, concept registry, or new canonical memory.
 
+Implementation update — [context packets](context-packet.md) remain
+available. [Scoped recall](recall.md) adds a separate versioned source-only
+reader and synthetic measurements. Derived attachment remains deferred.
+
 ## 1. Authority, placement, and inspection boundary
 
 This is a draft implementation plan in the engine's existing `docs/design/` collection. It is not an Approved implementation spec, a new PRD, an accepted ontology, or authorization to run agents against the live corpus. The operator requested inspection and planning only. No implementation, capture, model invocation, deployment, installation, publishing, or live-store mutation is included in this work.
