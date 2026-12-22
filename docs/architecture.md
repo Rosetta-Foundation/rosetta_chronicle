@@ -229,6 +229,14 @@ remote replication, native snapshots, or attachment pipelines.
 See `docs/design/portable-evidence-backup.md` and proposed
 `docs/adr/0001-portable-local-evidence-backup.md`.
 
+[`recall/1`](design/recall.md) adds a read-only entry point.
+`RecallHandler` dispatches to `RecallService` using the config, receipt and
+vault repositories. The service yields versioned read requests for enrolled
+Codex scopes. The handler dispatches them to the Codex v1 service when bound.
+Standalone builds supply an unavailable response. The handler never dispatches
+capture. Both paths retain exact references, bound the final JSON and recheck
+scope eligibility. Delivery state belongs to the caller.
+
 ### Dependency direction
 
 ```

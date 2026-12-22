@@ -93,6 +93,11 @@ conversation shards and primary Cursor session transcripts already
 in the vault. Search-cite reopens Cursor citations only. None of
 these resolve identity or extend frozen `Activity`.
 
+[`chronicle recall`](design/recall.md) ranks across explicit scopes. The
+caller can request related turns, filter by literal message headings,
+suppress already seen events and reopen an exact citation. Codex rollout
+support requires the separately bound v1 reader. No private index is kept.
+
 Portable local custody of selected vault evidence is
 `chronicle backup`, `chronicle restore`, and
 `chronicle recover-evidence`. Those commands copy or recover

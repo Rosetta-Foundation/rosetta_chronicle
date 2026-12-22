@@ -326,3 +326,36 @@ describe('context-packet validator and consumer', () => {
     ).toBe(false);
   });
 });
+
+it('walks long chains independently of broken and absent current paths', () => {
+  const mapping = Object.fromEntries(
+    Array.from({ length: 2000 }, (_, i) => [
+      String(i),
+      {
+        parent: i ? String(i - 1) : null,
+        message: { content: { parts: ['x'] } },
+      },
+    ]),
+  );
+  const side = { ...mapping[1], parent: '0' };
+  const result = parseShardDiagnostics(
+    Buffer.from(
+      JSON.stringify([
+        { id: 'long', mapping: { ...mapping, side }, current_node: '1999' },
+        { id: 'cycle', mapping: { '0': side }, current_node: '0' },
+        { id: 'missing', mapping: { side }, current_node: 'side' },
+        { id: 'absent', mapping: { side } },
+      ]),
+    ),
+  );
+  expect(result.cyclicOrMissingParent).toBe(true);
+  expect(
+    result.nodes.slice(0, 2000).every((n) => n.branch === 'current-path'),
+  ).toBe(true);
+  expect(result.nodes.slice(2000).map((n) => n.branch)).toEqual([
+    'off-path',
+    'unknown',
+    'unknown',
+    'unknown',
+  ]);
+});

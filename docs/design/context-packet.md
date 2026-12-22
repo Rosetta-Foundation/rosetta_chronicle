@@ -111,3 +111,6 @@ subagent logs or arbitrary JSONL.
 Compatibility: [`lexical-search.md`](lexical-search.md) remains the
 scan-per-query hit list. This command is a second, stricter packet
 surface over the same vault.
+
+For ranked selection across sessions, incremental delivery and exact
+reopening, use the separate [recall/1 interface](recall.md).

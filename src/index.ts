@@ -181,6 +181,8 @@ import {
   ISearchCiteService,
   SearchCiteService,
 } from './services/search-cite.service';
+import { IRecallCodexReader, IRecallHandler, RecallHandler } from './recall.handler';
+import { IRecallService, RecallService } from './services/recall.service';
 import { ISearchCiteHandler, SearchCiteHandler } from './search-cite.handler';
 import {
   IContextPacketService,
@@ -357,6 +359,9 @@ export const buildContainer = (): Container => {
     .bind<ISearchCiteService>(CHRONICLE_TOKENS.SearchCiteService)
     .to(SearchCiteService);
   container
+    .bind<IRecallService>(CHRONICLE_TOKENS.RecallService)
+    .to(RecallService);
+  container
     .bind<IContextPacketService>(CHRONICLE_TOKENS.ContextPacketService)
     .to(ContextPacketService);
   container
@@ -413,12 +418,21 @@ export const buildContainer = (): Container => {
     .bind<ISearchCiteHandler>(CHRONICLE_TOKENS.SearchCiteHandler)
     .to(SearchCiteHandler);
   container
+    .bind<IRecallHandler>(CHRONICLE_TOKENS.RecallHandler)
+    .to(RecallHandler);
+  container
     .bind<IContextPacketHandler>(CHRONICLE_TOKENS.ContextPacketHandler)
     .to(ContextPacketHandler);
   container
     .bind<IEvidenceBackupHandler>(CHRONICLE_TOKENS.EvidenceBackupHandler)
     .to(EvidenceBackupHandler);
 
+  // Standalone builds have no Codex v1 reader. Never fall back to raw JSONL.
+  if (!container.isBound(CHRONICLE_TOKENS.RecallCodexReader)) {
+    container
+      .bind<IRecallCodexReader>(CHRONICLE_TOKENS.RecallCodexReader)
+      .toConstantValue({ handle: async () => ({ version: 1, status: 'unavailable' }) });
+  }
   return container;
 };
 
@@ -518,6 +532,10 @@ export const getSearchCiteHandler = (): ISearchCiteHandler => {
     CHRONICLE_TOKENS.SearchCiteHandler,
   );
 };
+
+/** Resolve the scoped recall handler from a fresh container. */
+export const getRecallHandler = (): IRecallHandler =>
+  buildContainer().get<IRecallHandler>(CHRONICLE_TOKENS.RecallHandler);
 
 /** Resolve the context-packet handler from a fresh container. */
 export const getContextPacketHandler = (): IContextPacketHandler => {

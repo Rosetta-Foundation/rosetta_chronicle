@@ -1471,6 +1471,114 @@ export interface ContextPacketBudgets {
   maxCandidates: number;
 }
 
+// Read-only subset of the Codex v1 boundary. No capture operation is expressible.
+export interface RecallCoordinate {
+  sequence: number;
+  line: number;
+  block: number;
+  contentHash: string;
+}
+
+export type RecallRead = {
+  version: 1;
+  dataDir: string;
+  scopeId: string;
+} & (
+  | {
+      op: 'scan';
+      terms: string[];
+      limit: number;
+      expectedBytes: number;
+      receiptIds: string[];
+    }
+  | { op: 'resolve'; ref: RecallCoordinate }
+);
+
+export interface RecallHit extends RecallCoordinate {
+  observationId: string;
+  scopeId: string;
+  sessionId: string;
+  role: 'user' | 'assistant';
+  text: string;
+  eventTime: string | null;
+  eventTimeStatus: ContextPacketEventTimeStatus;
+}
+
+export interface RecallReply {
+  version: 1;
+  status: string;
+  hits?: RecallHit[];
+  scanComplete?: boolean;
+  truncated?: boolean;
+  malformedLines?: number;
+}
+
+/** Ephemeral exchange between a local recall consumer and Chronicle. */
+export const RECALL_VERSION = 'recall/1';
+
+export interface RecallRequest {
+  schemaVersion: typeof RECALL_VERSION;
+  dataDir: string;
+  scopes: string[];
+  budgets?: Partial<ContextPacketBudgets>;
+  query?: string;
+  selectors?: string[];
+  seen?: string[];
+  markers?: RecallMarker[];
+  neighbors?: boolean;
+  ref?: ContextPacketVaultNodeRef;
+  offset?: number;
+}
+
+/** A literal heading in the message, never a ruling on its meaning. */
+export const RECALL_MARKERS = [
+  'correction',
+  'decision',
+  'open question',
+  'question',
+  'suggestion',
+  'proposal',
+  'hypothesis',
+] as const;
+export type RecallMarker = (typeof RECALL_MARKERS)[number];
+
+export interface RecallEvidence {
+  eventId: string;
+  source: 'chatgpt' | 'cursor' | 'codex';
+  ref: ContextPacketVaultNodeRef;
+  role: string;
+  eventTime: string | null;
+  eventTimeStatus: ContextPacketEventTimeStatus;
+  capturedAt: string;
+  branch: ContextPacketBranch;
+  marker: RecallMarker | null;
+  reason: 'selector' | 'terms' | 'neighbor' | 'reopen';
+  matchedIndexes: number[];
+  relatedTo?: string;
+  excerpt: string;
+  start: number;
+  end: number;
+  hasMore: boolean;
+  excerptTruncated: boolean;
+}
+
+export interface RecallResult {
+  schemaVersion: typeof RECALL_VERSION;
+  status: ContextPacketStatus;
+  evidence: RecallEvidence[];
+  limitations: string[];
+  terms?: string[];
+  coverage?: {
+    scannedBytes: number;
+    scannedObjects: number;
+    scannedNodes: number;
+    scanComplete: boolean;
+    candidateCount: number;
+    seenCount: number;
+    omittedCount: number;
+  };
+}
+
 /**
  * Caller request for one packet. `dataDir` and `scopes` are required;
  * this surface does not inherit the live default data-dir.
