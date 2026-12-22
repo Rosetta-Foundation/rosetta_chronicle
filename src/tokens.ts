@@ -8,6 +8,9 @@
  * The token — not the interface — is the runtime injection key.
  */
 export const CHRONICLE_TOKENS = {
+  CodexHandler: Symbol.for('CodexHandler'),
+  CodexService: Symbol.for('CodexService'),
+  CodexRolloutRepository: Symbol.for('CodexRolloutRepository'),
   // Handlers
   DailyChronicleHandler: Symbol.for('DailyChronicleHandler'),
   ChatGptInventoryHandler: Symbol.for('ChatGptInventoryHandler'),

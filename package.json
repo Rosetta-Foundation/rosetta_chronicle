@@ -17,6 +17,7 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "fs-native-extensions": "1.6.0",
     "inversify": "^7.0.0",
     "reflect-metadata": "^0.2.0"
   },

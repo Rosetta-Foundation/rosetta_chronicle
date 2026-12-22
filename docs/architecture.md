@@ -24,6 +24,14 @@ an allowlisted directory (recursive; symlink escape is skipped).
 copies for that scope only. Not Activity. Not a Capture Engine. Not a
 generalized daemon. OS disk encryption is the V1 at-rest boundary.
 
+### Codex rollout v1
+
+[CodexHandler → CodexService](design/codex-rollout.md) uses the observe
+config, receipt and vault repositories plus CodexRolloutRepository for
+stable samples and recoverable publication. Reserved codex-v1 scopes skip
+the generic file poller. Only an explicit capture request acquires bytes.
+Versioned search and resolve requests read immutable chunks.
+
 ## Long-term data flow
 
 Chronicle sits between raw engineering activity (sources) and structured knowledge (consumers):

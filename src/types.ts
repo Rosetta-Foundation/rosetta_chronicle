@@ -1770,3 +1770,76 @@ export interface PortableEvidenceManifest {
   objects: PortableEvidenceObjectRef[];
   receipts: PortableEvidenceReceiptRef[];
 }
+
+/** One explicitly allowlisted primary rollout per file scope. */
+export type CodexRequestV1 = {
+  version: 1;
+  dataDir: string;
+  scopeId: string;
+} & (
+  | { op: 'capture' }
+  | {
+      op: 'scan';
+      terms: string[];
+      limit: number;
+      expectedBytes: number;
+      receiptIds: string[];
+    }
+  | { op: 'search'; query: string; limit?: number; after?: CodexCoordinateV1 }
+  | { op: 'resolve'; ref: CodexCoordinateV1 }
+);
+
+/** Sequence orders observations, line is one-based within its source generation. */
+export interface CodexCoordinateV1 {
+  sequence: number;
+  contentHash: string;
+  line: number;
+  block: number;
+}
+
+/** Additive receipt extension. Hashes address raw bytes including delimiters. */
+export interface CodexReceiptV1 extends ObservationReceipt {
+  codex: {
+    version: 1;
+    sessionId: string;
+    sequence: number;
+    generation: number;
+    offset: number;
+    prefixHash: string;
+    previous: string | null;
+  };
+}
+
+export interface CodexMessageV1 extends CodexCoordinateV1 {
+  scopeId: string;
+  sessionId: string;
+  generation: number;
+  observationId: string;
+  capturedAt: string;
+  byteStart: number;
+  byteEnd: number;
+  lineHash: string;
+  role: 'user' | 'assistant';
+  source: 'user_message' | 'agent_message' | 'UserMessage' | 'AgentMessage';
+  eventTime: string | null;
+  eventTimeStatus: 'dated' | 'unknown' | 'invalid';
+  text: string;
+}
+
+export type CodexResultV1 = { version: 1 } & (
+  | { status: 'invalid' | 'withheld' | 'unavailable' | 'stopped' | 'not-found' | 'unstable' }
+  | {
+      status: 'stored' | 'unchanged';
+      bytesAdded: number;
+      partialFinalLine: boolean;
+      recovered: boolean;
+    }
+  | {
+      status: 'ok';
+      hits: CodexMessageV1[];
+      malformedLines: number;
+      compactions: number;
+      truncated: boolean;
+      scanComplete: boolean;
+    }
+);

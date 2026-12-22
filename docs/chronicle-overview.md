@@ -28,6 +28,13 @@ The long-term vision is a shared organizational memory that improves:
 
 Rosetta is designed as an extensible **platform**, not a single application.
 
+## Personal rollout evidence
+
+[Codex v1](design/codex-rollout.md) preserves increments from a named
+primary session. Scope controls apply to capture and retained evidence.
+Original JSONL stays local. Read-only consumers can locate an attributed
+message by its scope, observation sequence, chunk hash, line and block.
+
 ## Philosophy
 
 Rosetta is **NOT**:

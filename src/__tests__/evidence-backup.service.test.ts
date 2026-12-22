@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { CodexRolloutRepository } from '../repositories/codex-rollout.repository';
 import {
   existsSync,
   mkdirSync,
@@ -53,6 +54,7 @@ describe('EvidenceBackupService', () => {
     container
       .bind(CHRONICLE_TOKENS.EvidenceBackupBundleRepository)
       .to(EvidenceBackupBundleRepository);
+    container.bind(CHRONICLE_TOKENS.CodexRolloutRepository).to(CodexRolloutRepository);
     container.bind(CHRONICLE_TOKENS.ObserveService).to(ObserveService);
     container
       .bind(CHRONICLE_TOKENS.EvidenceBackupService)

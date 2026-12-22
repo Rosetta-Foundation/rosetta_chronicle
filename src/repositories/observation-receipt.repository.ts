@@ -212,7 +212,11 @@ export class ObservationReceiptRepository implements IObservationReceiptReposito
       }
       try {
         const parsed: unknown = JSON.parse(raw.toString('utf8'));
-        if (!isObservationReceiptShape(parsed)) {
+        if (
+          !isObservationReceiptShape(parsed) ||
+          (name.startsWith('codex-v1-') &&
+            name !== parsed.observationId + '.json')
+        ) {
           invalid += 1;
           continue;
         }

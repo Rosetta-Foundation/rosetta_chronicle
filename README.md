@@ -12,6 +12,11 @@ Chronicle is the source of truth. Everything else (Wayfinder, performance review
 generation, knowledge graphs) consumes Chronicle. It is deliberately **not** coupled to any single
 downstream product.
 
+[Codex rollout capture](docs/design/codex-rollout.md) adds explicit
+single-session capture, foreground polling, local message search and
+verified citation recovery. It requires a private store and an enrolled
+file scope. No live session is enrolled by installation.
+
 ## Where Chronicle sits
 
 ```
