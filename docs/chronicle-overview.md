@@ -133,3 +133,8 @@ Rosetta exists to ensure that valuable engineering knowledge is never lost.
 
 Chronicle is the memory. Wayfinder is the guide. Together they transform the everyday work of
 engineering into a lasting organizational advantage.
+
+## Local time
+
+[Temporal Loom](design/temporal-loom.md) gives hosts a local date, weekday
+and time gaps from explicit observations, independent of evidence enrollment.

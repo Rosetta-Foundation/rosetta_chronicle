@@ -1951,3 +1951,27 @@ export type CodexResultV1 = { version: 1 } & (
       scanComplete: boolean;
     }
 );
+
+/** Clock-only observations. Missing source times are never derived from capture. */
+export interface TemporalRequest {
+  schemaVersion: 'temporal/1';
+  now: string;
+  timeZone: string;
+  previousPrompt?: string | null;
+  previousResponse?: string | null;
+}
+export type TemporalGap =
+  | { status: 'unknown' | 'invalid' }
+  | { status: 'dated' | 'future'; instant: string; elapsedMs: number; calendarDays: number };
+export interface TemporalFrame {
+  schemaVersion: 'temporal/1';
+  status: 'ok';
+  now: string;
+  timeZone: string;
+  localDate: string;
+  localTime: string;
+  weekday: string;
+  offset: string;
+  previousPrompt: TemporalGap;
+  previousResponse: TemporalGap;
+}
