@@ -110,11 +110,13 @@ outrank neighbors. No walk through arbitrary forks.
   unknown. The source clock never falls back to file or observation time.
 - A build containing the [Codex v1 reader](https://github.com/Rosetta-Foundation/rosetta_chronicle/issues/45)
   can also query explicitly enrolled `codex-v1-<session>` scopes.
-  The handler dispatches only version 1 search and resolve operations via
-  the CodexService binding. Without the reader these requests withhold.
-  Each term and page requires a separate pass. Counts charge receipt bytes
-  and objects per pass and count hits inspected for Codex. A truncated page
-  leaves a conservative partial signal. Neighbor requests report a gap.
+  The handler uses version 1 scan and resolve through the CodexService
+  binding. Missing support withholds delivery. A single scan evaluates all
+  alternatives against one verified rollout. Each rollout counts as one
+  shard, and every chunk counts toward receipt and byte limits. Returned
+  matches count toward scanned nodes. The reader retains the latest matches
+  within the candidate limit and signals partial coverage on overflow.
+  Neighbor requests report a gap. A changed snapshot can require a retry.
   Codex node IDs encode sequence, line and block as `S1:L2:B0`.
   Cursor uses `L2:B0` and ChatGPT uses the native mapping key.
 - Config, receipt and verified object reads check explicit access before

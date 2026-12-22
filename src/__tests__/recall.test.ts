@@ -543,10 +543,7 @@ it('dispatches only versioned reads and rejects mismatched or missing provider e
   expect(
     (await handler.handle({ ...request, ref: item.ref })).evidence[0].eventId,
   ).toBe(item.eventId);
-  expect(handle.mock.calls.map(([arg]) => arg.op)).toEqual([
-    'search',
-    'resolve',
-  ]);
+  expect(handle.mock.calls.map(([arg]) => arg.op)).toEqual(['scan', 'resolve']);
   handle.mockResolvedValueOnce({
     ...response,
     hits: [{ ...hit, observationId: 'wrong' }],
@@ -559,3 +556,105 @@ it('dispatches only versioned reads and rejects mismatched or missing provider e
     limitations: ['codex-unavailable'],
   });
 });
+
+it('charges a long Codex rollout once for eight alternatives and reopens a late correction', async () => {
+  const session = 'aaaaaaaa-bbbb-4ccc-8ddd-aaaaaaaaaaaa';
+  const id = 'codex-v1-' + session;
+  const data = realpathSync(dataDir);
+  const filePath = join(
+    data,
+    'rollout-2026-01-01T00-00-00-' + session + '.jsonl',
+  );
+  writeFileSync(filePath, 'synthetic');
+  await getObserveHandler().handle({
+    op: 'init',
+    dataDir: data,
+    scopeId: id,
+    filePath,
+  });
+  const provider = buildContainer();
+  const inventory = provider.get<ObservationReceiptRepository>(
+    T.ObservationReceiptRepository,
+  );
+  const handle = jest.fn();
+  provider.rebindSync(T.RecallCodexReader).toConstantValue({ handle });
+  const handler = provider.get<RecallHandler>(T.RecallHandler);
+  const selectors = [
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+    'six',
+    'seven',
+    'lantern',
+  ];
+  for (let count = 1; count <= 257; count++) {
+    const receipt = {
+      observationId: 'r' + count,
+      scopeId: id,
+      contentHash: '4'.repeat(64),
+      sourceKind: 'file' as const,
+      sourcePath: filePath,
+      bytes: 100,
+      clockClass: 'meta' as const,
+      duplicate: false,
+      capturedAt: '2025-02-05T01:00:00Z',
+    };
+    await inventory.append(data, receipt);
+    if (![32, 33, 256, 257].includes(count)) continue;
+    const hit = {
+      scopeId: id,
+      sessionId: session,
+      role: 'user',
+      text: 'Correction: lantern EAST',
+      sequence: count,
+      line: count + 1,
+      block: 0,
+      contentHash: receipt.contentHash,
+      observationId: receipt.observationId,
+      eventTime: null,
+      eventTimeStatus: 'unknown',
+    };
+    handle
+      .mockReset()
+      .mockResolvedValue({
+        version: 1,
+        status: 'ok',
+        hits: [hit],
+        scanComplete: true,
+        truncated: false,
+      });
+    const request = { ...base(), dataDir: data, scopes: [id] };
+    const result = await handler.handle({
+      ...request,
+      selectors,
+      budgets: { maxShards: 1, maxScanBytes: count * 100 },
+    });
+    expect(result.status).toBe('ok');
+    expect(result.evidence[0].excerpt).toBe(hit.text);
+    expect(result.coverage).toMatchObject({
+      scannedObjects: 1,
+      scannedBytes: count * 100,
+    });
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect(handle.mock.calls[0][0]).toMatchObject({
+      op: 'scan',
+      terms: selectors,
+      expectedBytes: count * 100,
+    });
+    expect(handle.mock.calls[0][0].receiptIds).toHaveLength(count);
+    expect(
+      (await handler.handle({ ...request, ref: result.evidence[0].ref }))
+        .evidence[0].excerpt,
+    ).toBe(hit.text);
+    expect(
+      await handler.handle({
+        ...request,
+        selectors,
+        budgets: { maxScanBytes: count * 100 - 1 },
+      }),
+    ).toMatchObject({ status: 'partial', evidence: [] });
+    expect(handle).toHaveBeenCalledTimes(2);
+  }
+}, 20000);

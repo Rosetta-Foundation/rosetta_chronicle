@@ -280,7 +280,7 @@ export const renderRecall = (
     'no-graph-join',
     ...gaps,
   ];
-  if (!candidates.size) limitations.push('no-match');
+  if (!candidates.size && !gaps.size) limitations.push('no-match');
   const result: RecallResult = {
     schemaVersion: RECALL_VERSION,
     status: gaps.size ? 'partial' : 'ok',

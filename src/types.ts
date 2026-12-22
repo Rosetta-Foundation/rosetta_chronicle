@@ -1484,7 +1484,13 @@ export type RecallRead = {
   dataDir: string;
   scopeId: string;
 } & (
-  | { op: 'search'; query: string; limit: number; after?: RecallCoordinate }
+  | {
+      op: 'scan';
+      terms: string[];
+      limit: number;
+      expectedBytes: number;
+      receiptIds: string[];
+    }
   | { op: 'resolve'; ref: RecallCoordinate }
 );
 

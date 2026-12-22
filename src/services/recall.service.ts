@@ -4,17 +4,8 @@ import { CHRONICLE_TOKENS } from '../tokens';
 import type { IObserveConfigRepository } from '../repositories/observe-config.repository';
 import type { IObservationReceiptRepository } from '../repositories/observation-receipt.repository';
 import type { ISourceVaultRepository } from '../repositories/source-vault.repository';
-import type {
-  RecallResult,
-  RecallRead,
-  RecallReply,
-  RecallCoordinate,
-} from '../types';
-import {
-  codexCoordinate,
-  codexNode,
-  coordinateOf,
-} from '../utils/recall-codex.utils';
+import type { RecallResult, RecallRead, RecallReply } from '../types';
+import { codexCoordinate, codexNode } from '../utils/recall-codex.utils';
 import { parseShardDiagnostics } from '../utils/context-packet-extract.utils';
 import {
   parseCursorJsonlDiagnostics,
@@ -197,81 +188,78 @@ export class RecallService implements IRecallService {
       if (ref && !target)
         return recallFailure('not-found', 'unresolved-reference');
       if (plan.neighbors) gaps.add('codex-neighbors-unavailable');
-      for (const query of ref ? [''] : plan.terms) {
-        let after: RecallCoordinate | undefined;
-        for (;;) {
-          if (expired()) {
-            gaps.add('elapsed-budget');
-            break codex;
-          }
-          if (
-            scan.scannedBytes + bytes > budgets.maxScanBytes ||
-            scan.scannedObjects + rows.length > budgets.maxShards
-          ) {
-            gaps.add('codex-scan-cap');
-            break codex;
-          }
-          const common = { version: 1 as const, dataDir, scopeId };
-          const reply: RecallReply | undefined = yield target
-            ? { ...common, op: 'resolve', ref: target }
-            : {
-                ...common,
-                op: 'search',
-                query,
-                limit: 100,
-                ...(after ? { after } : {}),
-              };
-          if (target && reply?.version === 1 && reply.status === 'not-found')
-            return recallFailure('not-found', 'unresolved-reference');
-          if (
-            reply?.version !== 1 ||
-            reply.status !== 'ok' ||
-            !Array.isArray(reply.hits)
-          )
-            return recallFailure('withheld', 'codex-unavailable');
-          scan.scannedBytes += bytes;
-          scan.scannedObjects += rows.length;
-          scan.scannedNodes += reply.hits.length;
-          if (reply.malformedLines || !reply.scanComplete)
-            gaps.add('codex-incomplete');
-          for (const hit of reply.hits) {
-            const receipt = receipts.get(hit.observationId);
-            const node = codexNode(hit);
-            if (
-              !receipt ||
-              receipt.contentHash !== hit.contentHash ||
-              hit.scopeId !== scopeId ||
-              'codex-v1-' + hit.sessionId !== scopeId ||
-              !['user', 'assistant'].includes(hit.role)
-            )
-              return recallFailure('withheld', 'codex-mismatch');
-            if (
-              ref &&
-              (ref.observationId !== receipt.observationId ||
-                ref.conversationId !== node.conversationId ||
-                ref.nodeId !== node.nodeId ||
-                ref.contentHash !== receipt.contentHash)
-            )
-              return recallFailure('not-found', 'unresolved-reference');
-            const reason = collectRecall(
-              plan,
-              patterns,
-              candidates,
-              receipt,
-              'codex',
-              [node],
-              expired,
-            );
-            if (reason) {
-              gaps.add(reason);
-              break codex;
-            }
-          }
-          if (target || !reply.truncated) break;
-          const last = reply.hits.at(-1);
-          if (!last || !rows.length)
-            return recallFailure('withheld', 'codex-invalid-page');
-          after = coordinateOf(last);
+      if (rows.some((r) => !Number.isSafeInteger(r.bytes) || r.bytes < 0))
+        return recallFailure('withheld', 'invalid-receipt-size');
+      // A rollout is one logical shard. Its physical chunks are independently
+      // bounded by the receipt inventory and verified byte allowance.
+      if (expired()) {
+        gaps.add('elapsed-budget');
+        break codex;
+      }
+      if (
+        scan.scannedBytes + bytes > budgets.maxScanBytes ||
+        scan.scannedObjects + 1 > budgets.maxShards
+      ) {
+        gaps.add('codex-scan-cap');
+        break codex;
+      }
+      const common = { version: 1 as const, dataDir, scopeId };
+      const reply: RecallReply | undefined = yield target
+        ? { ...common, op: 'resolve', ref: target }
+        : {
+            ...common,
+            op: 'scan',
+            terms: plan.terms,
+            limit: budgets.maxCandidates,
+            expectedBytes: bytes,
+            receiptIds: [...receipts.keys()],
+          };
+      if (reply?.version === 1 && reply.status === 'withheld')
+        return recallFailure('withheld', 'scope-unavailable');
+      if (target && reply?.version === 1 && reply.status === 'not-found')
+        return recallFailure('not-found', 'unresolved-reference');
+      if (
+        reply?.version !== 1 ||
+        reply.status !== 'ok' ||
+        !Array.isArray(reply.hits)
+      )
+        return recallFailure('withheld', 'codex-unavailable');
+      scan.scannedBytes += bytes;
+      scan.scannedObjects++;
+      scan.scannedNodes += reply.hits.length;
+      if (reply.truncated || reply.malformedLines || !reply.scanComplete)
+        gaps.add('codex-incomplete');
+      for (const hit of reply.hits) {
+        const receipt = receipts.get(hit.observationId);
+        const node = codexNode(hit);
+        if (
+          !receipt ||
+          receipt.contentHash !== hit.contentHash ||
+          hit.scopeId !== scopeId ||
+          'codex-v1-' + hit.sessionId !== scopeId ||
+          !['user', 'assistant'].includes(hit.role)
+        )
+          return recallFailure('withheld', 'codex-mismatch');
+        if (
+          ref &&
+          (ref.observationId !== receipt.observationId ||
+            ref.conversationId !== node.conversationId ||
+            ref.nodeId !== node.nodeId ||
+            ref.contentHash !== receipt.contentHash)
+        )
+          return recallFailure('not-found', 'unresolved-reference');
+        const reason = collectRecall(
+          plan,
+          patterns,
+          candidates,
+          receipt,
+          'codex',
+          [node],
+          expired,
+        );
+        if (reason) {
+          gaps.add(reason);
+          break codex;
         }
       }
     }

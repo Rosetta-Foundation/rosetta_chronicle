@@ -17,15 +17,6 @@ export const codexCoordinate = (
   return { sequence, line, block, contentHash: ref.contentHash };
 };
 
-export const coordinateOf = ({
-  sequence,
-  line,
-  block,
-  contentHash,
-}: RecallHit): RecallCoordinate => ({ sequence, line, block, contentHash });
-
-/** Use only the v1 conversational projection. Never parse raw rollout bytes
- * or infer adjacency from successive search hits. */
 export const codexNode = (hit: RecallHit): DiagnosticNode => ({
   conversationId: hit.sessionId,
   nodeId: 'S' + hit.sequence + ':L' + hit.line + ':B' + hit.block,
