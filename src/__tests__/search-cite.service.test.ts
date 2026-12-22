@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { CodexRolloutRepository } from '../repositories/codex-rollout.repository';
 import {
   mkdirSync,
   mkdtempSync,
@@ -38,6 +39,7 @@ describe('SearchCiteService', () => {
     container
       .bind(CHRONICLE_TOKENS.ObservationReceiptRepository)
       .to(ObservationReceiptRepository);
+    container.bind(CHRONICLE_TOKENS.CodexRolloutRepository).to(CodexRolloutRepository);
     container.bind(CHRONICLE_TOKENS.ObserveService).to(ObserveService);
     container.bind(CHRONICLE_TOKENS.SearchService).to(SearchService);
     container.bind(CHRONICLE_TOKENS.SearchCiteService).to(SearchCiteService);

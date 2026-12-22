@@ -1,4 +1,10 @@
 import 'reflect-metadata';
+import { CodexHandler, ICodexHandler } from './codex.handler';
+import { CodexService, ICodexService } from './services/codex.service';
+import {
+  CodexRolloutRepository,
+  ICodexRolloutRepository,
+} from './repositories/codex-rollout.repository';
 import { Container } from 'inversify';
 import { CHRONICLE_TOKENS } from './tokens';
 import {
@@ -208,6 +214,11 @@ import {
 export const buildContainer = (): Container => {
   const container = new Container();
 
+  container
+    .bind<ICodexRolloutRepository>(CHRONICLE_TOKENS.CodexRolloutRepository)
+    .to(CodexRolloutRepository);
+  container.bind<ICodexService>(CHRONICLE_TOKENS.CodexService).to(CodexService);
+  container.bind<ICodexHandler>(CHRONICLE_TOKENS.CodexHandler).to(CodexHandler);
   // Repositories
   container
     .bind<IGitRepository>(CHRONICLE_TOKENS.GitRepository)
@@ -521,3 +532,6 @@ export const getEvidenceBackupHandler = (): IEvidenceBackupHandler => {
     CHRONICLE_TOKENS.EvidenceBackupHandler,
   );
 };
+
+export const getCodexHandler = (): ICodexHandler =>
+  buildContainer().get<ICodexHandler>(CHRONICLE_TOKENS.CodexHandler);

@@ -19,6 +19,10 @@ not FTS, not embeddings, not MCP, not `interpret-source`, and not a
 standing plaintext index. Cursor bytes are searched in native JSONL
 form. They are not rewritten as ChatGPT shards.
 
+Use the [Codex v1 reader](codex-rollout.md) for enrolled rollout
+chunks. Its coordinates include observation sequence and generation.
+The generic search command does not interpret those chunks.
+
 ## What it answers
 
 Given a query and a private data-dir: which vaulted ChatGPT mapping

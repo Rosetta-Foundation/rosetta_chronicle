@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { CodexRolloutRepository } from '../repositories/codex-rollout.repository';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -33,6 +34,7 @@ const bind = (dataDir: string) => {
   container
     .bind(CHRONICLE_TOKENS.ObservationReceiptRepository)
     .to(ObservationReceiptRepository);
+  container.bind(CHRONICLE_TOKENS.CodexRolloutRepository).to(CodexRolloutRepository);
   container.bind(CHRONICLE_TOKENS.ObserveService).to(ObserveService);
   container
     .bind(CHRONICLE_TOKENS.ContextPacketService)

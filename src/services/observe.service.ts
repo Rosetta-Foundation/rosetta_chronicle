@@ -1,3 +1,11 @@
+import type { ICodexRolloutRepository } from '../repositories/codex-rollout.repository';
+import {
+  CODEX_PREFIX,
+  CODEX_SCOPE,
+  isRollout,
+  codexReceipts,
+  MAX_ROLLOUT_BYTES,
+} from '../utils/codex.utils';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -50,13 +58,17 @@ export class ObserveService implements IObserveService {
     private readonly _config: IObserveConfigRepository,
     @inject(CHRONICLE_TOKENS.ObservationReceiptRepository)
     private readonly _receipts: IObservationReceiptRepository,
+    @inject(CHRONICLE_TOKENS.CodexRolloutRepository)
+    private readonly _rollout: ICodexRolloutRepository,
   ) {}
 
   /** @inheritDoc */
   async handle(command: ObserveCommand): Promise<unknown> {
     switch (command.op) {
       case 'init':
-        return this.init(command);
+        return this._config.withWriter(command.dataDir, () =>
+          this.init(command),
+        );
       case 'observe':
         return this.observeScope(
           command.dataDir,
@@ -66,11 +78,17 @@ export class ObserveService implements IObserveService {
       case 'watch-once':
         return this.watchOnce(command.dataDir, command.capturedAt);
       case 'stop':
-        return this.setStopped(command.dataDir, command.scopeId, true);
+        return this._config.withWriter(command.dataDir, () =>
+          this.setStopped(command.dataDir, command.scopeId, true),
+        );
       case 'resume':
-        return this.setStopped(command.dataDir, command.scopeId, false);
+        return this._config.withWriter(command.dataDir, () =>
+          this.setStopped(command.dataDir, command.scopeId, false),
+        );
       case 'forget-scope':
-        return this.forgetScope(command.dataDir, command.scopeId);
+        return this._config.withWriter(command.dataDir, () =>
+          this.forgetScope(command.dataDir, command.scopeId),
+        );
       case 'status':
         return this.status(command.dataDir);
       case 'resolve':
@@ -87,11 +105,28 @@ export class ObserveService implements IObserveService {
     scopeId: string;
     filePath: string;
   }): Promise<ObserveConfig> {
-    const existing = await this._config.read(command.dataDir);
+    const read = await this._config.readResolved(command.dataDir);
+    if (!read.ok && read.reason !== 'missing') throw Error('invalid config');
+    const existing = read.ok ? read.config : null;
+    if (
+      command.scopeId.startsWith(CODEX_PREFIX) &&
+      existing?.scopes.some((s) => s.id === command.scopeId)
+    )
+      throw Error('reserved scope already exists');
     const abs = isAbsolute(command.filePath)
       ? command.filePath
       : join(process.cwd(), command.filePath);
     const kind = statSync(abs).isDirectory() ? 'directory' : 'file';
+    if (command.scopeId.startsWith(CODEX_PREFIX)) {
+      if (
+        !CODEX_SCOPE.test(command.scopeId) ||
+        kind !== 'file' ||
+        !isAbsolute(command.dataDir) ||
+        !isRollout(abs, command.scopeId.slice(CODEX_PREFIX.length))
+      )
+        throw Error('invalid Codex enrollment');
+      this._rollout.checkStore(command.dataDir);
+    }
     const scope = {
       id: command.scopeId,
       kind: kind as 'file' | 'directory',
@@ -137,6 +172,8 @@ export class ObserveService implements IObserveService {
         results: [{ status: 'skipped-stopped' }],
       };
     }
+    // Reserved scopes require the explicit incremental adapter, even on start.
+    if (scopeId.startsWith(CODEX_PREFIX)) return { scopeId, results: [] };
     if (!existsSync(scope.path)) {
       return {
         scopeId,
@@ -227,6 +264,51 @@ export class ObserveService implements IObserveService {
     const config = await this.requireConfig(dataDir);
     const scope = config.scopes.find((s) => s.id === scopeId);
     if (!scope) throw new Error(`unknown scope: ${scopeId}`);
+    if (scopeId.startsWith(CODEX_PREFIX)) {
+      this._rollout.checkStore(dataDir);
+      // Withhold first. An interrupted purge can be retried from its receipts.
+      scope.forgotten = true;
+      scope.stopped = true;
+      await this._config.write(dataDir, config);
+      if (!CODEX_SCOPE.test(scopeId)) throw Error('invalid scope');
+      await this._rollout.recover(dataDir, scopeId);
+      const inventory = await this._receipts.listResolvedNoFollow(
+        dataDir,
+        100000,
+        1024 * 1024,
+      );
+      if (inventory.invalid || inventory.truncated)
+        throw Error('incomplete inventory');
+      const owned = new Set(
+        codexReceipts(inventory.receipts, scopeId).map((r) => r.contentHash),
+      );
+      let deletedObjects = 0;
+      for (const r of inventory.receipts)
+        if (r.scopeId !== scopeId) owned.delete(r.contentHash);
+      for (const hash of owned) {
+        const check = await this._vault.getVerifiedNoFollow(
+          vaultRootOf(dataDir),
+          hash,
+          MAX_ROLLOUT_BYTES,
+        );
+        if (!check.ok && check.reason !== 'missing')
+          throw Error('unverified object');
+        if (check.ok) {
+          await this._vault.unlink(vaultRootOf(dataDir), hash);
+          deletedObjects++;
+        }
+      }
+      const deletedReceipts = await this._receipts.deleteByScope(
+        dataDir,
+        scopeId,
+      );
+      if (
+        deletedReceipts !==
+        inventory.receipts.filter((r) => r.scopeId === scopeId).length
+      )
+        throw Error('incomplete purge');
+      return { deletedReceipts, deletedObjects };
+    }
     const receipts = await this._receipts.list(dataDir);
     const hashes = new Set(
       receipts.filter((r) => r.scopeId === scopeId).map((r) => r.contentHash),

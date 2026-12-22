@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import 'reflect-metadata';
+import { setTimeout as pause } from 'node:timers/promises';
 import { readFileSync } from 'fs';
 import {
   getDailyChronicleHandler,
@@ -17,6 +18,7 @@ import {
   getSearchHandler,
   getSearchCiteHandler,
   getContextPacketHandler,
+  getCodexHandler,
   getEvidenceBackupHandler,
   buildContainer,
 } from '../index';
@@ -128,6 +130,8 @@ Usage:
   chronicle vault-resolve [--data-dir <dir>] --hash <hex> --output <file>
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
   chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
+  chronicle codex --request <file|->
+  chronicle codex-watch --request <file|->
   chronicle context-packet --request <file>
   chronicle backup --data-dir <dir> --output <dir> --scope <id> [--scope <id>] [--hash <hex>]
   chronicle restore --backup <dir> --data-dir <dir>
@@ -234,6 +238,11 @@ Commands:
                       indexable block in the same object. Success
                       reports malformedLineCount, partialFinalLine, and
                       scanComplete.
+  codex-watch         Repeat a capture request every 5 seconds until STOP,
+                      SIGINT or failure. No discovery.
+  codex               Explicit Codex v1 JSON capture pass, search or resolve.
+                      Requires absolute dataDir and enrolled codex-v1-UUID scope.
+                      Use - for stdin. Search and resolve emit private evidence.
   context-packet      Read-only bounded evidence packet over vaulted
                       ChatGPT shards and primary Cursor transcripts.
                       Requires --request JSON with explicit dataDir and
@@ -529,6 +538,8 @@ function parseArgs(argv: string[]): ParsedArgs {
 
   // Never let the general parser silently drop a selection or a dry-run flag.
   const evidenceFlags = new Map<string, readonly string[]>([
+    ['codex', ['--request']],
+    ['codex-watch', ['--request']],
     ['backup', ['--data-dir', '--output', '--scope', '--hash']],
     ['restore', ['--data-dir', '--backup']],
     ['recover-evidence', ['--data-dir', '--output', '--scope', '--hash']],
@@ -585,7 +596,12 @@ function parseArgs(argv: string[]): ParsedArgs {
       if (!repeatable && seenFlags.has(flag)) die(`duplicate ${flag}`);
       seenFlags.add(flag);
       const value = args[i + 1]?.trim();
-      if (value === undefined || value.length === 0 || value.startsWith('-')) {
+      if (
+        value === undefined ||
+        value.length === 0 ||
+        (value.startsWith('-') &&
+          !(result.command.startsWith('codex') && value === '-'))
+      ) {
         die(`${flag} requires a value`);
       }
     }
@@ -1593,6 +1609,8 @@ async function runChatGptConversationLocate(args: ParsedArgs): Promise<void> {
 }
 
 async function runObserve(args: ParsedArgs): Promise<void> {
+  if (args.scopeId?.startsWith('codex-v1-') && !args.dataDir)
+    die('Codex requires --data-dir');
   const dataDir = resolveChronicleDataDir(args.dataDir);
   const handler = getObserveHandler();
   const cmd = args.command;
@@ -1861,6 +1879,35 @@ async function runContextPacket(args: ParsedArgs): Promise<void> {
   process.exitCode = 1;
 }
 
+async function runCodex(args: ParsedArgs): Promise<void> {
+  try {
+    if (!args.requestFile) throw Error();
+    const raw = readFileSync(
+      args.requestFile === '-' ? 0 : args.requestFile,
+      'utf8',
+    );
+    const request = JSON.parse(raw);
+    const watch = args.command === 'codex-watch';
+    if (watch && request?.op !== 'capture') throw Error();
+    const handler = getCodexHandler();
+    do {
+      const result = await handler.handle(request);
+      console.log(JSON.stringify(result));
+      if (
+        !(watch && result.status === 'unstable') &&
+        !['stored', 'unchanged', 'ok'].includes(result.status)
+      ) {
+        if (!watch || result.status !== 'stopped') process.exitCode = 2;
+        return;
+      }
+      if (watch) await pause(5000);
+    } while (watch);
+  } catch {
+    console.log(JSON.stringify({ version: 1, status: 'invalid' }));
+    process.exitCode = 2;
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv);
 
@@ -1926,6 +1973,10 @@ async function main(): Promise<void> {
       break;
     case 'search-cite':
       await runSearchCite(args);
+      break;
+    case 'codex-watch':
+    case 'codex':
+      await runCodex(args);
       break;
     case 'context-packet':
       await runContextPacket(args);

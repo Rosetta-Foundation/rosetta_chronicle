@@ -7,9 +7,14 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  fstatSync,
   writeFileSync,
   writeSync,
 } from 'fs';
+import { randomUUID } from 'node:crypto';
+import { tryLock } from 'fs-native-extensions';
+import { setTimeout as pause } from 'node:timers/promises';
 import { join } from 'path';
 import { injectable } from 'inversify';
 import { ObserveConfig, ObserveScope } from '../types';
@@ -28,6 +33,8 @@ export type ObserveConfigExclusiveWrite =
  * Resource access only. Does not decide STOP/forget policy.
  */
 export interface IObserveConfigRepository {
+  /** Serialize config changes, forget and rollout publication across processes. */
+  withWriter<T>(dataDir: string, operation: () => Promise<T>): Promise<T>;
   pathFor(dataDir: string): string;
   read(dataDir: string): Promise<ObserveConfig | null>;
   /**
@@ -74,6 +81,31 @@ export const isObserveConfigShape = (
  */
 @injectable()
 export class ObserveConfigRepository implements IObserveConfigRepository {
+  async withWriter<T>(
+    dataDir: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const fd = openSync(
+      join(dataDir, '.observe.lock'),
+      constants.O_RDWR |
+        constants.O_CREAT |
+        constants.O_NOFOLLOW |
+        constants.O_NONBLOCK,
+      0o600,
+    );
+    try {
+      if (!fstatSync(fd).isFile()) throw Error('invalid lock');
+      for (let retry = 0; !tryLock(fd); retry++) {
+        if (retry >= 200) throw Error('store busy');
+        await pause(25);
+      }
+      return await operation();
+    } finally {
+      closeSync(fd);
+    }
+  }
+
   /** @inheritDoc */
   pathFor(dataDir: string): string {
     return join(dataDir, 'config.json');
@@ -116,11 +148,13 @@ export class ObserveConfigRepository implements IObserveConfigRepository {
   /** @inheritDoc */
   async write(dataDir: string, config: ObserveConfig): Promise<void> {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      this.pathFor(dataDir),
-      JSON.stringify(config, null, 2) + '\n',
-      { mode: 0o600 },
-    );
+    const temp = join(dataDir, '.config-' + randomUUID());
+    writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', {
+      mode: 0o600,
+      flag: 'wx',
+      flush: true,
+    });
+    renameSync(temp, this.pathFor(dataDir));
   }
 
   /** @inheritDoc */
