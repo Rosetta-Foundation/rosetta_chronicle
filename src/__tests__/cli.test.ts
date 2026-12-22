@@ -24,14 +24,6 @@ import { join } from 'path';
 
 const CLI = join(__dirname, '../../dist/bin/cli.js');
 
-// Rebuild so CLI tests see the current source, not a stale dist.
-beforeAll(() => {
-  execFileSync('bun', ['run', 'build'], {
-    cwd: join(__dirname, '../..'),
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-});
-
 describe('chronicle CLI', () => {
   it('prints usage and exits 0 with --help', () => {
     const result = spawnSync(process.execPath, [CLI, '--help'], {
@@ -54,6 +46,7 @@ describe('chronicle CLI', () => {
     expect(result.stdout).toContain('chronicle search');
     expect(result.stdout).toContain('chronicle search-cite');
     expect(result.stdout).toContain('chronicle context-packet');
+    expect(result.stdout).toContain('chronicle recall');
     expect(result.stdout).toContain('chronicle backup');
     expect(result.stdout).toContain('chronicle restore');
     expect(result.stdout).toContain('chronicle recover-evidence');

@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import {
   existsSync,
   mkdirSync,
@@ -13,13 +13,6 @@ import { join } from 'path';
 import { sha256Bytes } from '../repositories/source-vault.repository';
 
 const CLI = join(__dirname, '../../dist/bin/cli.js');
-
-beforeAll(() => {
-  execFileSync('bun', ['run', 'build'], {
-    cwd: join(__dirname, '../..'),
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-});
 
 describe('chronicle portable evidence CLI', () => {
   it('documents backup, restore, and recover-evidence in help', () => {
