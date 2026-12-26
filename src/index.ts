@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { ITurnOriginRepository, TurnOriginRepository } from './repositories/turn-origin.repository';
+import { ITurnOriginService, TurnOriginService } from './services/turn-origin.service';
+import { ITurnOriginHandler, TurnOriginHandler } from './turn-origin.handler';
 import { ITemporalHandler, TemporalHandler } from './temporal.handler';
 import { ITemporalService, TemporalService } from './services/temporal.service';
 import { CodexHandler, ICodexHandler } from './codex.handler';
@@ -360,6 +363,9 @@ export const buildContainer = (): Container => {
   container
     .bind<ISearchCiteService>(CHRONICLE_TOKENS.SearchCiteService)
     .to(SearchCiteService);
+  container.bind<ITurnOriginRepository>(CHRONICLE_TOKENS.TurnOriginRepository).to(TurnOriginRepository);
+  container.bind<ITurnOriginService>(CHRONICLE_TOKENS.TurnOriginService).to(TurnOriginService);
+  container.bind<ITurnOriginHandler>(CHRONICLE_TOKENS.TurnOriginHandler).to(TurnOriginHandler);
   container.bind<ITemporalService>(CHRONICLE_TOKENS.TemporalService).to(TemporalService);
   container.bind<ITemporalHandler>(CHRONICLE_TOKENS.TemporalHandler).to(TemporalHandler);
   container
@@ -557,6 +563,9 @@ export const getEvidenceBackupHandler = (): IEvidenceBackupHandler => {
 
 export const getCodexHandler = (): ICodexHandler =>
   buildContainer().get<ICodexHandler>(CHRONICLE_TOKENS.CodexHandler);
+
+export const getTurnOriginHandler = (): ITurnOriginHandler =>
+  buildContainer().get<ITurnOriginHandler>(CHRONICLE_TOKENS.TurnOriginHandler);
 
 export const getTemporalHandler = (): ITemporalHandler =>
   buildContainer().get<ITemporalHandler>(CHRONICLE_TOKENS.TemporalHandler);

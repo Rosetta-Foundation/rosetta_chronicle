@@ -1975,3 +1975,72 @@ export interface TemporalFrame {
   previousPrompt: TemporalGap;
   previousResponse: TemporalGap;
 }
+
+// Turn origin. An enrollment comes from the trusted host, never from a message.
+export type OriginField =
+  | 'creator'
+  | 'submittedBy'
+  | 'device'
+  | 'inputMethod'
+  | 'interface'
+  | 'host'
+  | 'assistant'
+  | 'room'
+  | 'session'
+  | 'account'
+  | 'eventTime'
+  | 'relayTime'
+  | 'receivedAt'
+  | 'readAt'
+  | 'capture'
+  | 'audience'
+  | 'retention'
+  | 'publication';
+export interface OriginClaim {
+  field: OriginField;
+  value: string;
+  evidence: string;
+}
+export interface OriginSpan {
+  start: number;
+  end: number;
+  source: string;
+  author?: string;
+  transform:
+    | 'quote'
+    | 'suggestion'
+    | 'edit'
+    | 'transcript'
+    | 'summary'
+    | 'relay'
+    | 'correction'
+    | 'paraphrase'
+    | 'interpretation'
+    | 'inspiration';
+}
+export interface OriginTurn {
+  id: string;
+  textHash: string;
+  room: string;
+  session: string;
+  account: string;
+  enrollment: string;
+  eventTime: string;
+  claims: OriginClaim[];
+  spans: OriginSpan[];
+  hops: { via: string; at: string }[];
+}
+export interface OriginEnrollment {
+  active: boolean;
+  account: string;
+  room: string;
+  session: string;
+  enrollment: string;
+  device: string;
+  publicKey: string;
+}
+export interface OriginReceipt {
+  turn: OriginTurn;
+  signature: string;
+  receivedAt: string;
+}
