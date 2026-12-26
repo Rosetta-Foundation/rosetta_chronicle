@@ -103,3 +103,54 @@ allowlist, separate from the workspace operator. It never discovers files.
 
 Run `bun run test:coverage` and `python3 -I scripts/test_personal.py` after
 building. Synthetic recovery uses a disposable key if age is installed.
+
+## Mobile Inbox
+
+The Python operator optionally imports from **one** trusted, owner-only,
+canonical directory named Inbox. Install personal.py, mobile_inbox.py and
+inbox_format.py together in scripts/ alongside the built CLI. To enable,
+add an absolute path as the optional `inbox` field in the private policy.
+The existing workspaces and live Codex prerequisites still apply. Example:
+
+```json
+{"version":1,"workspaces":["/absolute/project"],"inbox":"/absolute/mobile/Inbox"}
+```
+
+Run `plan` to check eligibility, then reuse the existing `capture` schedule.
+No second timer or write access to the source is needed. Source files must
+first sync to the host. Sleep, hydration and privacy permissions can delay
+capture. An iCloud source remains subject to its existing cloud sync settings.
+No new external service, speech recognition, publishing or device authentication
+is involved.
+
+* Only direct Phone-UUID.txt (Notebook or Audio, 00-voice) and
+  Siri-8digits-8digits.txt (Chronicle header) are eligible. No topic sync.
+  A Siri filename contains random numbers. Only the offset-bearing header
+  supplies eventTime. capturedAt is the local ingestion receipt clock.
+  Neither proves when a thought was conceived, who authored it or what
+  hardware submitted it. Notes have a distinct note role.
+* Source records are immutable by contract. The UTF-8 body and original
+  bytes are preserved. Limits are 4 MiB text and 64 MiB audio. Missing or
+  mismatched media, invalid entries and linked files stay pending. Audio
+  and transcript commit together after hash verification. A changed note
+  under the same name counts as a conflict. Reissue it under a new ID.
+  A partial capture returns exit 2 and counts. Existing entries survive
+  removals. The operator never edits, deletes or renames inbox files.
+* `inbox` reads the private local archive in source time order, including
+  full text. `search` and `walk` include these entries with a separate
+  per-query limit of 100 mobile hits and 8 Mi characters. `report` accepts
+  their IDs. A mobile citation uses scopeId, sourceFile and contentHash.
+  Raw engine requests, trace and preview remain Codex-only. A search covers
+  committed records. Check capture results separately for pending files.
+* The private mobile-v1-* directory is keyed by source path. Each entry
+  contains a receipt and original bytes. The hourly job, if scheduled,
+  includes verified entries under that directory in the encrypted snapshot,
+  separate from the Codex bundle. For recovery inspect the decrypted archive
+  in a fresh private directory, keeping mobile-v1-* together with its original
+  policy. Do not pass it to Codex restore. Removing the inbox field disables
+  mobile access, import and inclusion of mobile entries in future snapshots.
+  This does not erase archived files or prior reports. Preserve an independent
+  backup before changing scope or rotating snapshots.
+
+Run `python3 -I scripts/test_inbox_format.py` and `python3 -I scripts/test_personal.py`
+for synthetic parser, custody, replay and recovery checks.

@@ -14,6 +14,10 @@ import stat
 import subprocess
 import sys
 
+# -I deliberately omits the script directory. Load only installed siblings.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mobile_inbox import Inbox
+
 CLI = Path(__file__).resolve().parents[1] / "dist/bin/cli.js"
 NAME = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl")
 
@@ -82,14 +86,26 @@ def call(*args, request=None):
     return result
 
 
-def walk(_home, req, terms):
+def search(req, query, inbox):
+    page = call("personal", "--request", "-", request=dict(req, op="search", query=query))
+    if inbox:
+        hits, complete = inbox.search(query)
+        page["hits"].extend(hits)
+        page["reports"].append(dict(scopeId=inbox.scope, status="ok", complete=complete))
+        if not complete:
+            page["status"] = "partial"
+    return page
+
+
+def walk(_home, req, terms, inbox):
+
     if (not isinstance(terms, list) or not 1 <= len(terms) <= 12 or
             not all(isinstance(q, str) and q.strip() and len(q) <= 1024 for q in terms)):
         raise ValueError("terms")
     events = {}
     incomplete = set()
     for term in terms:
-        page = call("personal", "--request", "-", request=dict(req, op="search", query=term))
+        page = search(req, term, inbox)
         incomplete.update(r["scopeId"] for r in page["reports"] if not r["complete"])
         for h in page["hits"]:
             event = events.setdefault(h["id"], dict(h, matched=[]))
@@ -97,12 +113,12 @@ def walk(_home, req, terms):
     def key(h):
         raw = h["eventTime"]
         return (raw is None, datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None,
-                h["scopeId"], h["sequence"], h["line"], h["block"])
+                h["scopeId"], h.get("sequence", 0), h.get("line", 0), h.get("block", 0), h["id"])
     return {"status": "partial" if incomplete else "ok", "incomplete": sorted(incomplete),
             "hits": sorted(events.values(), key=key)}
 
 
-def add_report(home, req, spec):
+def add_report(home, req, spec, inbox):
     # A report is a later, operator-supplied assertion. Require two resolvable
     # citations and keep conflicts, including subsequent corrections.
     if (not isinstance(spec, dict) or set(spec) != {"subject", "evidence", "field", "value"}
@@ -115,11 +131,13 @@ def add_report(home, req, spec):
         ref = spec[k]
         if not isinstance(ref, dict) or set(ref) != {"id", "query"}:
             raise ValueError("reference")
-        page = call("personal", "--request", "-", request=dict(req, op="search", query=ref["query"]))
+        page = search(req, ref["query"], inbox)
         hits = [h for h in page["hits"] if h["id"] == ref["id"] and ref["query"] in h["text"]]
-        if len(hits) != 1 or (k == "evidence" and hits[0]["role"] != "user"):
+        if len(hits) != 1 or (k == "evidence" and hits[0]["role"] not in ("user", "note")):
             raise ValueError("citation")
-        record[k] = {f: hits[0][f] for f in ("id", "scopeId", "sequence", "contentHash", "line", "block")}
+        fields = ("id", "scopeId", "contentHash")
+        fields += ("sourceFile",) if hits[0]["role"] == "note" else ("sequence", "line", "block")
+        record[k] = {f: hits[0][f] for f in fields}
     with (home / "reports.jsonl").open("a") as out:
         out.write(json.dumps(record) + "\n")
         out.flush()
@@ -127,7 +145,7 @@ def add_report(home, req, spec):
     return {"status": "ok", "report": record}
 
 
-def snapshot(home, store, scopes):
+def snapshot(home, store, scopes, inbox):
     """Only encrypt for a previously pinned local recipient. No upload."""
     recipient = home / "recipient.txt"
     pin = home / "recipient.sha256"
@@ -153,6 +171,7 @@ def snapshot(home, store, scopes):
         with subprocess.Popen(["age", "-r", raw.decode().strip(), "-o", str(stage)],
                               stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             with tarfile.open(fileobj=proc.stdin, mode="w|gz") as tar:
+                mobile_count = inbox.backup(tar) if inbox else 0
                 tar.add(bundle, arcname="bundle")
                 tar.add(home / "policy.json", arcname="policy.json")
                 if (home / "reports.jsonl").exists():
@@ -163,7 +182,7 @@ def snapshot(home, store, scopes):
         with stage.open("rb") as f:
             os.fsync(f.fileno())
         stage.replace(home / "latest.tar.gz.age")
-    return {"status":"ok", "restoredScopes":len(scopes)}
+    return {"status":"ok", "restoredScopes":len(scopes), "mobileEntries":mobile_count}
 
 
 def run(home, op, query=None, target=None):
@@ -172,11 +191,12 @@ def run(home, op, query=None, target=None):
     private(policy)
     spec = json.loads(policy.read_text())
     roots = spec.get("workspaces")
-    if (set(spec) != {"version", "workspaces"} or spec["version"] != 1
+    if (set(spec) - {"version", "workspaces", "inbox"} or spec["version"] != 1
             or not isinstance(roots, list) or not roots
             or any(not isinstance(r, str) or not r or str(Path(r).resolve()) != r
                    or not Path(r).is_dir() or r == "/" for r in roots)):
         raise ValueError("invalid policy")
+    inbox = Inbox(home, spec["inbox"]) if "inbox" in spec else None
     store = home / "store"
     if op == "capture":
         store.mkdir(exist_ok=True, mode=0o700)
@@ -184,7 +204,7 @@ def run(home, op, query=None, target=None):
     if op in ("plan", "capture"):
         found = discover(Path.home() / ".codex/sessions", roots)
         if op == "plan":
-            return {"eligible": found}
+            return dict(eligible=found, **({"inbox": inbox.capture(plan=True)} if inbox else {}))
     private(store, True)
     existing = {}
     if config.exists():
@@ -223,17 +243,32 @@ def run(home, op, query=None, target=None):
     if op == "snapshot":
         if set(scopes) != set(existing) or set(scopes) != set(found):
             raise ValueError("review coverage first")
-        return snapshot(home, store, scopes)
+        return snapshot(home, store, scopes, inbox)
     if op in ("walk", "report"):
         del req["query"]
-        result = (walk if op == "walk" else add_report)(home, req, json.loads(query))
+        result = (walk if op == "walk" else add_report)(home, req, json.loads(query), inbox)
     else:
-        result = call("personal", "--request", "-", request=req)
-    if op in ("walk", "search") and reports.exists():
+        if op == "search":
+            result = search(req, query, inbox)
+        elif op == "inbox":
+            if not inbox:
+                raise ValueError("disabled")
+            result = dict(status="ok", hits=[h for _, h, _ in inbox.entries()])
+            result["hits"].sort(key=lambda h: datetime.fromisoformat(h["eventTime"].replace("Z", "+00:00")))
+        else:
+            result = call("personal", "--request", "-", request=req)
+        if op == "capture" and inbox:
+            if json.loads(policy.read_text()) != spec:
+                raise ValueError("policy changed")
+            stats = result["inbox"] = inbox.capture()
+            if stats.get("unavailable") or stats["pending"] or stats["conflicts"]:
+                result["status"] = "partial"
+    if op in ("walk", "search", "inbox") and reports.exists():
+        active = set(scopes) | ({inbox.scope} if inbox else set())
         by_id = {h["id"]: h for h in result["hits"]}
         for line in reports.read_text().splitlines():
             row = json.loads(line)
-            if row["subject"]["id"] in by_id and row["evidence"]["scopeId"] in scopes:
+            if row["subject"]["id"] in by_id and row["evidence"]["scopeId"] in active:
                 by_id[row["subject"]["id"]].setdefault("operatorReports", []).append(row)
     if json.loads(policy.read_text()) != spec:
         raise ValueError("policy changed")
@@ -247,12 +282,12 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("home", type=Path)
-    parser.add_argument("op", choices=["plan", "capture", "search", "trace", "preview", "walk", "report", "snapshot"])
+    parser.add_argument("op", choices=["plan", "capture", "search", "trace", "preview", "walk", "report", "snapshot", "inbox"])
     parser.add_argument("--target")
     args = parser.parse_args()
     if bool(args.target) != (args.op in ("trace", "preview")):
         parser.error("trace and preview require --target only")
-    query = None if args.op in ("plan", "capture", "snapshot") else sys.stdin.read().rstrip("\n")
+    query = None if args.op in ("plan", "capture", "snapshot", "inbox") else sys.stdin.read().rstrip("\n")
     private(args.home, True)
     lockfile = args.home / "operator.lock"
     if lockfile.exists() or lockfile.is_symlink():

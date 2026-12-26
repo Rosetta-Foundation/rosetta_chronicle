@@ -50,9 +50,70 @@ class Personal(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout)
         return json.loads(result.stdout)
 
+    def mobile(self):
+        folder = self.root / 'Inbox'
+        folder.mkdir(mode=0o700)
+        config = json.loads(self.policy.read_text())
+        config["inbox"] = str(folder)
+        self.policy.write_text(json.dumps(config))
+        return folder
+
+    def test_mobile(self):
+        self.source(0, 'bridge on laptop')
+        folder = self.mobile()
+        note = folder / ('Phone-' + str(uuid.uuid4()).upper() + '.txt')
+        header = "Notebook\t2025-07-04T17:10:10-05:00\t"
+        note.write_text(header + "00-voice\nbridge on phone")
+        other = folder / ('Phone-' + str(uuid.uuid4()) + '.txt')
+        other.write_text(header + "01-topic\nbridge secret")
+        siri = folder / 'Siri-55555555-66666666.txt'
+        siri.write_text("Chronicle · 2025-01-01T01:02:03Z\nbridge by voice")
+        originals = {p:p.read_bytes() for p in folder.iterdir()}
+        self.assertEqual(self.invoke('plan')['inbox']['eligible'], 2)
+        self.assertEqual(self.invoke('capture')['inbox']['stored'], 2)
+        a, b = self.invoke('inbox')['hits']
+        self.assertEqual(a['source'], 'Siri')
+        self.assertIsNone(b['device'])
+        self.assertEqual(b['eventTime'], '2025-07-04T17:10:10-05:00')
+        self.assertEqual(self.invoke('capture')['inbox']['unchanged'], 2)
+        self.assertEqual(self.invoke('inbox')['hits'], [a,b])
+        self.assertEqual({p:p.read_bytes() for p in folder.iterdir()}, originals)
+        self.assertEqual(len(self.invoke('search','bridge')['hits']), 3)
+        self.assertEqual(self.invoke('walk','["bridge","phone"]')['hits'][1]['id'], b['id'])
+        note.write_text(header + "00-voice\nchanged")
+        self.assertEqual(self.invoke('capture',code=2)['inbox']['conflicts'],1)
+        siri.unlink()
+        self.assertEqual(self.invoke('inbox')['hits'], [a,b])
+        self.allow(2)
+        self.assertEqual(len(self.invoke('search','bridge')['hits']),1)
+        self.invoke('inbox',code=2)
+
+    def test_audio_and_links(self):
+        self.source(0, 'sample')
+        folder = self.mobile()
+        bad = folder / 'Siri-12345678-12345678.txt'
+        bad.symlink_to(self.policy)
+        note = folder / ('Phone-' + str(uuid.uuid4()) + '.txt')
+        media = note.with_suffix('.wav')
+        checksum = hashlib.sha256(b'fixture').hexdigest()
+        note.write_text('Audio\t2025-05-01T12:00:00Z\t00-voice\twav\t' + checksum + '\tReviewed\ntranscript')
+        self.assertEqual(self.invoke('capture',code=2)['inbox']['pending'],2)
+        self.assertEqual(self.invoke('inbox')['hits'],[])
+        bad.unlink()
+        media.write_bytes(b'wrong')
+        self.assertEqual(self.invoke('capture',code=2)['inbox']['pending'],1)
+        media.write_bytes(b'fixture')
+        self.assertEqual(self.invoke('capture')['inbox']['stored'],1)
+        self.assertEqual(self.invoke('inbox')['hits'][0]['audioHash'],checksum)
+        next(self.home.glob('mobile-v1-*/*/*.wav')).write_bytes(b'tampered')
+        self.invoke('inbox',code=2)
+
     @unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"), "needs age")
     def test_snapshot(self):
         self.source(0, 'backup test')
+        folder = self.mobile()
+        note = folder / 'Siri-45671234-12345678.txt'
+        note.write_text('Chronicle · 2026-01-01T00:00:00Z\nsample note')
         self.invoke('capture')
         key = self.root / 'fixture.key'
         subprocess.run(['age-keygen', '-o', key], check=True, capture_output=True)
@@ -67,6 +128,8 @@ class Personal(unittest.TestCase):
         data = subprocess.check_output(['age', '-d', '-i', key, archive])
         with tarfile.open(fileobj=io.BytesIO(data)) as bundle:
             self.assertIn('bundle/manifest.json', bundle.getnames())
+            item, = [n for n in bundle.getnames() if n.endswith('/' + note.name)]
+            self.assertEqual(bundle.extractfile(item).read(), note.read_bytes())
         before = archive.read_bytes()
         (self.home / 'recipient.sha256').write_text('changed')
         self.invoke('snapshot',code=2)
