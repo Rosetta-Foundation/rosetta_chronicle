@@ -109,4 +109,6 @@ The memory-publication invariant for machine output lives in
 `chronicle temporal --request -` compares explicitly supplied wall-clock
 instants and local calendar dates. See the [clock contract and example](docs/design/temporal-loom.md).
 
+[Inspect turn origins and trace a phrase](docs/design/turn-origin.md) with local evidence.
+
 See [Local preservation and family reading copies](docs/design/preservation.md) for optional encrypted snapshot retention and selective export.
