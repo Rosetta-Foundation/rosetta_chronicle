@@ -16,6 +16,7 @@ import {
   getChatGptConversationLocateHandler,
   getObserveHandler,
   getRecallHandler,
+  getTurnOriginHandler,
   getTemporalHandler,
   getSearchHandler,
   getSearchCiteHandler,
@@ -130,6 +131,7 @@ Usage:
   chronicle forget-scope [--data-dir <dir>] --scope <id>
   chronicle vault-status [--data-dir <dir>]
   chronicle vault-resolve [--data-dir <dir>] --hash <hex> --output <file>
+  chronicle origin --request <file|->
   chronicle temporal --request <file|->
   chronicle recall --request <file|->
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
@@ -229,6 +231,7 @@ Commands:
                       hits (user or assistant). --match raw is the
                       default; normalized is a second inspectable rewrite.
                       Malformed Cursor JSONL is reported on scanComplete.
+  origin              Inspect private walk evidence without inferring a device.
   temporal            Compare explicit instants in one time zone (temporal/1).
   recall              Ranked local evidence and exact citation recovery.
                       Requires recall/1 JSON with dataDir, scopes and
@@ -544,7 +547,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   result.command = args[0];
-  if (['recall', 'temporal'].includes(result.command) && args[1] !== '--help' && args[1] !== '-h') {
+  if (['recall', 'temporal', 'origin'].includes(result.command) && args[1] !== '--help' && args[1] !== '-h') {
     if (args.length !== 3 || args[1] !== '--request' || !args[2]) {
       die(result.command + ' requires --request <file|->');
     }
@@ -1875,9 +1878,12 @@ async function runReadRequest(args: ParsedArgs): Promise<void> {
   } catch {
     request = null;
   }
-  const result = args.command === 'temporal'
-    ? getTemporalHandler().handle(request)
-    : await getRecallHandler().handle(request);
+  const result =
+    args.command === 'origin'
+      ? getTurnOriginHandler().handle(request)
+      : args.command === 'temporal'
+        ? getTemporalHandler().handle(request)
+        : await getRecallHandler().handle(request);
   console.log(JSON.stringify(result));
   process.exitCode =
     result.status === 'ok' ? 0 : result.status === 'partial' ? 2 : 1;
@@ -2002,6 +2008,7 @@ async function main(): Promise<void> {
     case 'vault-resolve':
       await runObserve(args);
       break;
+    case 'origin':
     case 'temporal':
     case 'recall':
       await runReadRequest(args);
