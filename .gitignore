@@ -5,3 +5,5 @@ dist
 .cursor/
 .vscode/
 *.log
+
+__pycache__/

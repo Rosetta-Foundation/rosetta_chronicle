@@ -71,6 +71,7 @@ export function* lines(bytes: Buffer) {
 export async function readCodex(
   request: Exclude<CodexRequestV1, { op: 'capture' }>,
   chunks: AsyncIterable<{ receipt: CodexReceiptV1; bytes: Buffer }>,
+  personal = false,
 ): Promise<CodexResultV1> {
   const hits: CodexMessageV1[] = [];
   const ref =
@@ -95,6 +96,7 @@ export async function readCodex(
   let truncated = false;
   let prefix = createHash('sha256');
   let mode = 'legacy';
+  let workspace: string | null = null;
   const seen = new Set<string>();
   const occurrences = new Map<string, number>();
   let responseOnly = false,
@@ -115,6 +117,11 @@ export async function readCodex(
       throw Error('prefix');
     for (const { start, end, raw, row } of lines(bytes)) {
       line++;
+      if (personal && line === 1) {
+        const meta = row?.payload;
+        workspace =
+          isRecord(meta) && typeof meta.cwd === 'string' ? meta.cwd : null;
+      }
       if (!row) {
         malformedLines++;
         continue;
@@ -177,6 +184,23 @@ export async function readCodex(
         }
         const hit: CodexMessageV1 = {
           ...block,
+          ...(personal
+            ? {
+                personalOrigin: {
+                  workspace,
+                  turnId:
+                    isRecord(p) && typeof p.turn_id === 'string'
+                      ? p.turn_id
+                      : null,
+                  itemId:
+                    isRecord(p) &&
+                    isRecord(p.item) &&
+                    typeof p.item.id === 'string'
+                      ? p.item.id
+                      : null,
+                },
+              }
+            : {}),
           scopeId: r.scopeId,
           sessionId,
           generation,

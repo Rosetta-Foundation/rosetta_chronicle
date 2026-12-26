@@ -1919,6 +1919,11 @@ export interface CodexReceiptV1 extends ObservationReceipt {
 }
 
 export interface CodexMessageV1 extends CodexCoordinateV1 {
+  personalOrigin?: {
+    workspace: string | null;
+    turnId: string | null;
+    itemId: string | null;
+  };
   scopeId: string;
   sessionId: string;
   generation: number;
@@ -1975,3 +1980,36 @@ export interface TemporalFrame {
   previousPrompt: TemporalGap;
   previousResponse: TemporalGap;
 }
+
+/** Private projection. A submitted role is not a verified identity. */
+export type ArchiveTurn = {
+  readonly id: string;
+  readonly text: string;
+  readonly role: 'user' | 'assistant';
+  readonly at: string | null;
+};
+
+export type QuoteSourceHit = {
+  readonly id: string;
+  readonly role: 'user' | 'assistant';
+  readonly start: number;
+  readonly end: number;
+};
+
+export type PersonalReport = { scopeId: string; status: string; complete: boolean };
+export type PersonalEvidence = CodexMessageV1 & {
+  id: string;
+  account: null;
+  device: null;
+  draftedBy: null;
+  inputMethod: null;
+  readAt: null;
+  submittedBy: null;
+};
+export type PersonalResult = {
+  status: 'invalid' | 'withheld' | 'partial' | 'ok';
+  reports?: PersonalReport[];
+  hits?: PersonalEvidence[];
+  priorMatches?: QuoteSourceHit[];
+  preview?: { text: string };
+};
