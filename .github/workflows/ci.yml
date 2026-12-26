@@ -20,3 +20,4 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun run test:coverage
+      - run: python3 -I scripts/test_personal.py

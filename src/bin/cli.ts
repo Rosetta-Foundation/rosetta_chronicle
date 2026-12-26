@@ -21,6 +21,7 @@ import {
   getSearchCiteHandler,
   getContextPacketHandler,
   getCodexHandler,
+  getPersonalHandler,
   getEvidenceBackupHandler,
   buildContainer,
 } from '../index';
@@ -135,6 +136,7 @@ Usage:
   chronicle search <query> [--data-dir <dir>] [--scope <id>] [--role user|assistant] [--match raw|normalized] [--limit <n>] [--snippet-chars <n>]
   chronicle search-cite --data-dir <dir> --scope <id> --conversation-id <id> --hash <hex> --line <n> --block <n> [--neighbors]
   chronicle codex --request <file|->
+  chronicle personal --request <file|->   Private multi-scope capture, search and quote tracing
   chronicle codex-watch --request <file|->
   chronicle context-packet --request <file>
   chronicle backup --data-dir <dir> --output <dir> --scope <id> [--scope <id>] [--hash <hex>]
@@ -544,7 +546,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   result.command = args[0];
-  if (['recall', 'temporal'].includes(result.command) && args[1] !== '--help' && args[1] !== '-h') {
+  if (['recall', 'temporal', 'personal'].includes(result.command) && args[1] !== '--help' && args[1] !== '-h') {
     if (args.length !== 3 || args[1] !== '--request' || !args[2]) {
       die(result.command + ' requires --request <file|->');
     }
@@ -2012,6 +2014,24 @@ async function main(): Promise<void> {
     case 'search-cite':
       await runSearchCite(args);
       break;
+    case 'personal': {
+      try {
+        const result = await getPersonalHandler().handle(
+          JSON.parse(
+            readFileSync(
+              args.requestFile === '-' ? 0 : args.requestFile!,
+              'utf8',
+            ),
+          ),
+        );
+        console.log(JSON.stringify(result));
+        if (result.status !== 'ok') process.exitCode = 2;
+      } catch {
+        console.log(JSON.stringify({ status: 'unavailable' }));
+        process.exitCode = 2;
+      }
+      break;
+    }
     case 'codex-watch':
     case 'codex':
       await runCodex(args);
