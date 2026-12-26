@@ -17,6 +17,12 @@ single-session capture, foreground polling, local message search and
 verified citation recovery. It requires a private store and an enrolled
 file scope. No live session is enrolled by installation.
 
+[Personal Chronicle](docs/design/personal-chronicle.md) adds opt-in local
+capture and retrieval across named Codex workspaces, exact quote tracing,
+cited operator reports and an optional encrypted local snapshot.
+The [mobile Inbox](docs/design/personal-chronicle.md#mobile-inbox) can join the
+same capture schedule with a separate explicit opt-in.
+
 ## Where Chronicle sits
 
 ```
@@ -104,3 +110,5 @@ The memory-publication invariant for machine output lives in
 instants and local calendar dates. See the [clock contract and example](docs/design/temporal-loom.md).
 
 [Inspect turn origins and trace a phrase](docs/design/turn-origin.md) with local evidence.
+
+See [Local preservation and family reading copies](docs/design/preservation.md) for optional encrypted snapshot retention and selective export.

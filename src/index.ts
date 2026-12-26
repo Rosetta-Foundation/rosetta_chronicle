@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import { ITurnOriginRepository, TurnOriginRepository } from './repositories/turn-origin.repository';
 import { ITurnOriginService, TurnOriginService } from './services/turn-origin.service';
 import { ITurnOriginHandler, TurnOriginHandler } from './turn-origin.handler';
+import { PersonalHandler, IPersonalHandler } from './personal.handler';
+import { PersonalService, IPersonalService } from './services/personal.service';
 import { ITemporalHandler, TemporalHandler } from './temporal.handler';
 import { ITemporalService, TemporalService } from './services/temporal.service';
 import { CodexHandler, ICodexHandler } from './codex.handler';
@@ -443,6 +445,8 @@ export const buildContainer = (): Container => {
       .bind<IRecallCodexReader>(CHRONICLE_TOKENS.RecallCodexReader)
       .toConstantValue({ handle: async () => ({ version: 1, status: 'unavailable' }) });
   }
+  container.bind<IPersonalHandler>(CHRONICLE_TOKENS.PersonalHandler).to(PersonalHandler);
+  container.bind<IPersonalService>(CHRONICLE_TOKENS.PersonalService).to(PersonalService);
   return container;
 };
 
@@ -569,3 +573,5 @@ export const getTurnOriginHandler = (): ITurnOriginHandler =>
 
 export const getTemporalHandler = (): ITemporalHandler =>
   buildContainer().get<ITemporalHandler>(CHRONICLE_TOKENS.TemporalHandler);
+export const getPersonalHandler = (): IPersonalHandler =>
+  buildContainer().get<IPersonalHandler>(CHRONICLE_TOKENS.PersonalHandler);

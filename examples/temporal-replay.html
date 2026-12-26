@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+  />
+  <title>Temporal Loom • Eight minutes</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f5f3ec;
+      color: #1b3534;
+      margin: 0;
+      font:
+        16px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      --label: 128px;
+      --accent: #106459;
+    }
+    main {
+      max-width: 960px;
+      margin: auto;
+      padding: 4vh 28px;
+    }
+    header,
+    nav,
+    .stats,
+    .row,
+    #options:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid #97a7a1;
+      padding-bottom: 14px;
+      color: #365c58;
+      font: 600 12px monospace;
+      letter-spacing: 1.6px;
+    }
+    h1 {
+      text-wrap: balance;
+      font:
+        normal clamp(36px, 5.4vw, 60px)/1.08 Georgia,
+        serif;
+      margin: 26px 0 20px;
+      letter-spacing: -0.04em;
+    }
+    nav {
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    button {
+      font: inherit;
+      font-weight: 550;
+      font-size: 14px;
+      color: inherit;
+      flex: 1;
+      padding: 10px 5px;
+      border: 1px solid #becbc5;
+      border-radius: 6px;
+      cursor: pointer;
+      background: transparent;
+    }
+    button:hover {
+      background: #e0eae3;
+    }
+    button[aria-pressed='true'] {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+    #caption {
+      font-size: 17px;
+      min-height: 3em;
+      max-width: 800px;
+    }
+    section {
+      background: #fffefa;
+      padding: 24px 30px 16px;
+      border: 1px solid #d7ddd3;
+      border-radius: 12px;
+    }
+    .stats {
+      align-items: stretch;
+      gap: 0;
+      margin-bottom: 20px;
+      border-bottom: 1px solid #dce2db;
+      padding-bottom: 14px;
+    }
+    .stats div {
+      flex: 1;
+      font-size: 14px;
+      color: #41615e;
+    }
+    strong {
+      display: block;
+      font:
+        normal 32px Georgia,
+        serif;
+      color: #122e2b;
+      font-variant-numeric: tabular-nums;
+    }
+    .row {
+      font-size: 14px;
+      line-height: 28px;
+      gap: 0;
+      margin: 8px 0;
+    }
+    .row > span {
+      width: var(--label);
+    }
+    .track {
+      flex: 1;
+      height: 28px;
+      background: repeating-linear-gradient(
+        to right,
+        #dce2db 0 1px,
+        #f4f5f0 1px 12.5%
+      );
+      position: relative;
+    }
+    .track span {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      white-space: nowrap;
+      text-align: center;
+      font-size: 13px;
+      overflow: hidden;
+    }
+    .axis {
+      display: flex;
+      justify-content: space-between;
+      margin-left: var(--label);
+      font: 12px monospace;
+      color: #536460;
+    }
+    .track .dot {
+      width: 10px;
+      top: 9px;
+      bottom: 9px;
+      transform: translateX(-50%);
+      background: #154840;
+      border-radius: 50%;
+    }
+    .focus {
+      background: #cbdfdb;
+    }
+    .on {
+      background: #146758;
+      color: white;
+    }
+    .call {
+      background: #fac37c;
+    }
+    .off {
+      background: #e8e4db;
+    }
+    .unknown {
+      color: #555;
+    }
+    .guess {
+      border: 1px dashed #8e6e48;
+      background: repeating-linear-gradient(
+        135deg,
+        #f8f3e7 0 4px,
+        #efe7d8 4px 6px
+      );
+    }
+    .both {
+      background: #70478a;
+      color: white;
+    }
+    #math {
+      font-weight: 600;
+      color: #264844;
+      font-size: 15px;
+    }
+    #options {
+      padding: 10px 0;
+    }
+    input {
+      flex: 1;
+      min-width: 40px;
+      accent-color: var(--accent);
+    }
+    output {
+      font: 16px monospace;
+    }
+    details {
+      margin: 15px 0;
+      color: #47605a;
+    }
+    summary {
+      cursor: pointer;
+    }
+    pre {
+      max-height: 350px;
+      overflow: auto;
+      font-size: 12px;
+    }
+    @media (max-width: 630px) {
+      main {
+        padding: 18px 12px;
+      }
+      section {
+        padding: 16px 12px;
+      }
+      body {
+        --label: 91px;
+      }
+      header {
+        font-size: 10px;
+        letter-spacing: 1px;
+      }
+      button {
+        flex: 1 0 44%;
+      }
+      .row,
+      .stats div {
+        font-size: 12px;
+      }
+      strong {
+        font-size: clamp(16px, 5vw, 20px);
+      }
+      .track span {
+        font-size: 11px;
+      }
+      #caption {
+        font-size: 15px;
+      }
+      .axis {
+        font-size: 10px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <span>ROSETTA / TEMPORAL LOOM</span><span>SYNTHETIC REPLAY</span>
+    </header>
+    <h1>Where did eight minutes go?</h1>
+    <nav aria-label="Evidence available">
+      <button data-step>1 · Observations</button
+      ><button data-step>2 · A hypothesis</button
+      ><button data-step>3 · Player report</button
+      ><button data-step>4 · A second activity</button>
+    </nav>
+    <p id="caption" aria-live="polite"></p>
+    <section>
+      <div class="stats">
+        <div>Browser focus<strong id="focus"></strong></div>
+        <div>Reported play<strong id="puzzle"></strong></div>
+        <div>Reported overlap<strong id="overlap"></strong></div>
+      </div>
+      <div class="axis">
+        <span>0 min</span><span>2</span><span>4</span><span>6</span
+        ><span>8 min</span>
+      </div>
+      <div id="chart"></div>
+      <div id="options" hidden>
+        <label for="end">Call ends</label
+        ><input
+          id="end"
+          type="range"
+          min="3"
+          max="8"
+          value="6"
+          step="0.5"
+        /><output id="value" for="end"></output>
+      </div>
+      <p id="math" aria-live="polite"></p>
+    </section>
+    <details>
+      <summary>Inspect the engine output</summary>
+      <pre id="raw"></pre>
+    </details>
+  </main>
+  <script>
+    /* replay */
+  </script>
+</html>

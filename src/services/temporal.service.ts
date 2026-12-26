@@ -1,8 +1,12 @@
 import { injectable } from 'inversify';
 import type { TemporalFrame, TemporalGap, TemporalRequest } from '../types';
 import { codexClock } from '../utils/codex-clock.utils';
+import type { IntervalRequest, IntervalView } from '../temporal/types';
+import { projectIntervals } from '../utils/temporal-intervals.utils';
 
 export interface ITemporalService {
+  /** Partition explicit records for one subject. Invalid ranges throw. */
+  intervals(request: IntervalRequest): IntervalView;
   frame(request: TemporalRequest): TemporalFrame;
 }
 
@@ -10,6 +14,10 @@ export interface ITemporalService {
  * Gregorian time zone. No clock reads, session lookup or filesystem access. */
 @injectable()
 export class TemporalService implements ITemporalService {
+  intervals(request: IntervalRequest): IntervalView {
+    return projectIntervals(request);
+  }
+
   frame(request: TemporalRequest): TemporalFrame {
     const { now, timeZone } = request;
     if (

@@ -19,7 +19,7 @@ import { restoredScopePath } from '../utils/evidence-backup.utils';
 import { lines, readCodex } from '../utils/codex-messages.utils';
 
 export interface ICodexService {
-  handle(request: CodexRequestV1): Promise<CodexResultV1>;
+  handle(request: CodexRequestV1, personal?: boolean): Promise<CodexResultV1>;
 }
 
 const withheld = { version: 1, status: 'withheld' } as const;
@@ -39,7 +39,10 @@ export class CodexService implements ICodexService {
     private readonly _source: ICodexRolloutRepository,
   ) {}
 
-  async handle(request: CodexRequestV1): Promise<CodexResultV1> {
+  async handle(
+    request: CodexRequestV1,
+    personal?: boolean,
+  ): Promise<CodexResultV1> {
     if (!isCodexRequest(request)) return { version: 1, status: 'invalid' };
     try {
       this._source.checkStore(request.dataDir);
@@ -70,6 +73,7 @@ export class CodexService implements ICodexService {
       const result = await readCodex(
         request,
         this.chunks(request.dataDir, rows),
+        personal,
       );
       const again = await this.scope(request);
       return again?.path === scope.path ? result : withheld;

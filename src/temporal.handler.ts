@@ -3,12 +3,14 @@ import { CHRONICLE_TOKENS } from './tokens';
 import type { TemporalRequest, TemporalFrame } from './types';
 import type { ITemporalService } from './services/temporal.service';
 import { isRecord } from './utils/chatgpt-export.utils';
+import type { IntervalView } from './temporal/types';
+import { parseIntervalRequest } from './utils/temporal-intervals.utils';
 
 export interface ITemporalHandler {
-  handle(input: unknown): TemporalFrame | { status: 'invalid' };
+  handle(input: unknown): TemporalFrame | IntervalView | { status: 'invalid' };
 }
 
-/** Only accept clock fields. Never echo arbitrary inputs or error details. */
+/** Accept only explicit timing records. Never echo arbitrary inputs or error details. */
 @injectable()
 export class TemporalHandler implements ITemporalHandler {
   constructor(
@@ -16,6 +18,13 @@ export class TemporalHandler implements ITemporalHandler {
     private readonly _service: ITemporalService,
   ) {}
   handle(input: unknown): ReturnType<ITemporalHandler['handle']> {
+    if (isRecord(input) && input.schemaVersion === 'temporal-intervals/1') {
+      try {
+        return this._service.intervals(parseIntervalRequest(input));
+      } catch {
+        return { status: 'invalid' };
+      }
+    }
     if (
       !isRecord(input) ||
       input.schemaVersion !== 'temporal/1' ||
