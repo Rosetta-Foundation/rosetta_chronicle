@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "temporal-intervals/1",
+  "start": "2026-01-01T12:00:00Z",
+  "end": "2026-01-01T12:08:00Z",
+  "records": [
+    {
+      "id": "board",
+      "source": "browser",
+      "kind": "foreground",
+      "activity": "puzzle",
+      "start": "2026-01-01T12:00:00Z",
+      "end": "2026-01-01T12:08:00Z"
+    },
+    {
+      "id": "mark",
+      "source": "board",
+      "kind": "event",
+      "activity": "puzzle",
+      "at": "2026-01-01T12:00:00Z"
+    },
+    {
+      "id": "return",
+      "source": "board",
+      "kind": "event",
+      "activity": "puzzle",
+      "at": "2026-01-01T12:07:59Z"
+    },
+    {
+      "id": "guess",
+      "source": "idle-rule",
+      "kind": "hypothesis",
+      "activity": "puzzle",
+      "state": "away",
+      "start": "2026-01-01T12:00:00Z",
+      "end": "2026-01-01T12:08:00Z",
+      "recordedAt": "2026-01-01T12:08:01Z"
+    },
+    {
+      "id": "first",
+      "source": "player",
+      "kind": "report",
+      "activity": "puzzle",
+      "state": "engaged",
+      "start": "2026-01-01T12:00:00Z",
+      "end": "2026-01-01T12:02:00Z",
+      "recordedAt": "2026-01-01T12:09:00Z"
+    },
+    {
+      "id": "break",
+      "source": "player",
+      "kind": "report",
+      "activity": "puzzle",
+      "state": "away",
+      "start": "2026-01-01T12:02:00Z",
+      "end": "2026-01-01T12:05:00Z",
+      "recordedAt": "2026-01-01T12:09:00Z"
+    },
+    {
+      "id": "last",
+      "source": "player",
+      "kind": "report",
+      "activity": "puzzle",
+      "state": "engaged",
+      "start": "2026-01-01T12:05:00Z",
+      "end": "2026-01-01T12:08:00Z",
+      "recordedAt": "2026-01-01T12:09:00Z"
+    },
+    {
+      "id": "call",
+      "source": "player",
+      "kind": "report",
+      "activity": "call",
+      "state": "engaged",
+      "start": "2026-01-01T12:02:00Z",
+      "end": "2026-01-01T12:06:00Z",
+      "recordedAt": "2026-01-01T12:10:00Z"
+    }
+  ]
+}
