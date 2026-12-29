@@ -4,18 +4,76 @@ import {
 } from '../src/utils/temporal-intervals.utils';
 import example from './temporal-intervals.json';
 
-const get = (id) => document.getElementById(id);
-const steps = [...document.querySelectorAll('button[data-step]')];
+/** Store the visitor's choice, never the palette inferred from the device. */
+function bindAppearance(
+  menu: HTMLSelectElement,
+  key: string,
+  apply: (theme: string) => void,
+) {
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  const valid = (value: string | null) =>
+    Array.from(menu.options).some((option) => option.value === value);
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && valid(saved)) menu.value = saved;
+  } catch {
+    /* Storage is optional. */
+  }
+  function refresh() {
+    const system = menu.value === 'system';
+    const resolved = system
+      ? media.matches
+        ? 'midnight'
+        : 'daylight'
+      : menu.value;
+    apply(resolved);
+    menu.title = system
+      ? 'Following device · ' + (media.matches ? 'Dark' : 'Light')
+      : 'Appearance override · Choose System to follow your device';
+  }
+  menu.addEventListener('change', () => {
+    refresh();
+    try {
+      if (menu.value === 'system') localStorage.removeItem(key);
+      else localStorage.setItem(key, menu.value);
+    } catch {
+      /* Keep the choice for this page. */
+    }
+  });
+  media.addEventListener('change', () => {
+    if (menu.value === 'system') refresh();
+  });
+  refresh();
+}
+
+const picker = document.querySelector<HTMLSelectElement>('#theme');
+if (picker)
+  bindAppearance(picker, 'chronicle-replay-theme', (theme) => {
+    document.documentElement.dataset.riTheme = theme;
+  });
+
+type Part = [number, number | null, string, string];
+function get(id: string) {
+  const element = document.getElementById(id);
+  if (!element) throw Error('Missing replay control ' + id);
+  return element;
+}
+const end = document.querySelector<HTMLInputElement>('#end');
+if (!end) throw Error('Missing time control');
+const slider = end;
+const steps = [
+  ...document.querySelectorAll<HTMLButtonElement>('button[data-step]'),
+];
 const minute = 60000;
-const clock = (ms) =>
+const clock = (ms: number) =>
   Math.floor(ms / minute) +
   ':' +
   String(Math.floor(ms / 1000) % 60).padStart(2, '0');
 let step = 0;
 function draw() {
   const records = example.records.slice(0, [3, 4, 7, 8][step]);
-  const callEnd = Number(get('end').value);
-  if (step === 3)
+  const callEnd = Number(slider.value);
+  if (step === 3 && records[7].end !== undefined)
     records[7] = {
       ...records[7],
       end: new Date(Date.parse(example.start) + callEnd * minute).toISOString(),
@@ -44,7 +102,7 @@ function draw() {
   ][step];
   const chart = get('chart');
   chart.replaceChildren();
-  function row(label, parts) {
+  function row(label: string, parts: Part[]) {
     const line = document.createElement('div');
     line.className = 'row';
     const title = document.createElement('span');
@@ -70,8 +128,10 @@ function draw() {
     line.append(title, track);
     chart.append(line);
   }
-  const lane = (fn) =>
-    segments.flatMap((s) => {
+  const lane = (
+    fn: (s: (typeof segments)[number]) => false | [string, string],
+  ): Part[] =>
+    segments.flatMap<Part>((s) => {
       const state = fn(s);
       if (!state) return [];
       const a = Date.parse(s.start) - Date.parse(result.start);
@@ -122,5 +182,5 @@ steps.forEach(
       draw();
     }),
 );
-get('end').oninput = draw;
+slider.oninput = draw;
 draw();

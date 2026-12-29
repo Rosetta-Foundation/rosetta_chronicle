@@ -58,7 +58,7 @@ node dist/bin/cli.js temporal --request examples/temporal-intervals.json
 bun scripts/build-temporal-replay.mjs > /tmp/temporal-replay.html
 ```
 
-Open the generated HTML offline. It bundles the same interval calculation
+Open the generated HTML offline. System follows the device. Light or Dark overrides it in the current browser when local storage is available. Choose System to clear the override. It bundles the same interval calculation
 and synthetic input. Select each evidence layer, then move the end of the call.
 The example has eight minutes of browser focus and two game events separated
 by 479 seconds. A hypothesis of absence leaves all eight minutes unreported.

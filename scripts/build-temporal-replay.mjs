@@ -1,7 +1,7 @@
 // Emit one self-contained offline demo to stdout. Bundle the production reducer.
 import { readFile } from 'node:fs/promises';
 const result = await Bun.build({
-  entrypoints: ['examples/temporal-replay.js'],
+  entrypoints: ['examples/temporal-replay.ts'],
   target: 'browser',
   minify: true,
 });
