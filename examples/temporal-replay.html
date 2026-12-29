@@ -240,10 +240,58 @@
         font-size: 10px;
       }
     }
+    header {
+      flex-wrap: wrap;
+    }
+    #theme {
+      background: transparent;
+      color: inherit;
+      padding: 8px;
+      min-height: 44px;
+      border: 1px solid currentColor;
+      border-radius: 8px;
+      font: 15px system-ui;
+    }
+    :root {
+      color-scheme: light;
+    }
+    :root[data-ri-theme='midnight'] {
+      color-scheme: dark;
+    }
+    [data-ri-theme='midnight'] body {
+      background: #08121f;
+      color: #fff4df;
+      --accent: #75e5d1;
+    }
+    [data-ri-theme='midnight'] :is(header, details, .axis, .stats div) {
+      color: #b5cede;
+    }
+    [data-ri-theme='midnight'] section {
+      background: #0e1e30;
+      border-color: #48647d;
+    }
+    [data-ri-theme='midnight'] :is(strong, #math) {
+      color: #fff4df;
+    }
+    [data-ri-theme='midnight'] button:hover {
+      background: #29435a;
+    }
+    [data-ri-theme='midnight'] button[aria-pressed='true'] {
+      color: #08121f;
+      background: var(--accent);
+    }
+    [data-ri-theme='midnight'] .track {
+      color: #102e2e;
+    }
   </style>
   <main>
     <header>
       <span>ROSETTA / TEMPORAL LOOM</span><span>SYNTHETIC REPLAY</span>
+      <select id="theme" aria-label="Appearance">
+        <option value="system">System</option>
+        <option value="daylight">Light</option>
+        <option value="midnight">Dark</option>
+      </select>
     </header>
     <h1>Where did eight minutes go?</h1>
     <nav aria-label="Evidence available">

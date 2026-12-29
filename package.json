@@ -9,7 +9,7 @@
     "chronicle": "./dist/bin/cli.js"
   },
   "scripts": {
-    "build": "tsc && chmod +x dist/bin/cli.js",
+    "build": "tsc -p tsconfig.replay.json && tsc && chmod +x dist/bin/cli.js",
     "dev": "tsx src/bin/cli.ts",
     "test": "jest",
     "test:watch": "jest --watch",
